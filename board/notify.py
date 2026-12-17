@@ -46,15 +46,21 @@ def recipients(event):
     return found
 
 
-def push_title(event):
-    """The push's title. It never carries the note's text."""
+def _name(user):
+    member = member_of(user) if user is not None else None
+    return member.name if member is not None else "Quelqu'un"
+
+
+def push_title(event, recipient):
+    """The push's title for one recipient. It never carries the note's text."""
     note = event.note
     if event.kind == EventKind.POSTED:
         if note.made_by_parent:
-            return f"Nouvelle note de {member_of(note.made_by).name} pour toi"
+            target = "toi" if recipient == note.kid.account else note.kid.name
+            return f"Nouvelle note de {_name(note.made_by)} pour {target}"
         return f"Nouvelle note de {note.kid.name}"
     if event.kind == EventKind.ANSWERED:
-        return f"{member_of(event.actor).name} a répondu : {Status(event.status).label}"
+        return f"{_name(event.actor)} a répondu : {Status(event.status).label}"
     if event.kind == EventKind.ECHU:
         return f"Note échue : {note.kid.name}"
     if event.kind == EventKind.WARNING_SENT:
@@ -68,10 +74,11 @@ def on_event(event):
     Notification.objects.bulk_create([Notification(recipient=u, event=event) for u in users])
     if not users:
         return
-    title, url = push_title(event), f"/notes/{event.note.public_id}/"
+    url = f"/notes/{event.note.public_id}/"
+    titles = [(u, push_title(event, u)) for u in users]
 
     def send_all():
-        for user in users:
+        for user, title in titles:
             send_push(user, title, url)
 
     transaction.on_commit(send_all)
@@ -79,6 +86,13 @@ def on_event(event):
 
 def send_push(user, title, url):
     """Push to each of the user's devices. Never raises: a push must not fail an action or a tick."""
+    try:
+        _send_push(user, title, url)
+    except Exception as exc:  # noqa: BLE001 - a push must never break the caller
+        logger.warning("Push to user %s failed: %s", getattr(user, "pk", None), exc)
+
+
+def _send_push(user, title, url):
     contact = settings.FRIDGE_PUSH_CONTACT
     if not contact:
         logger.warning("FRIDGE_PUSH_CONTACT is empty: push not sent.")
@@ -100,7 +114,7 @@ def send_push(user, title, url):
                 sub.delete()
             else:
                 logger.warning("Push to subscription %s failed: %s", sub.pk, exc)
-        except Exception as exc:  # noqa: BLE001 - a push must never break the caller
+        except Exception as exc:  # noqa: BLE001
             logger.warning("Push to subscription %s failed: %s", sub.pk, exc)
 
 
