@@ -1,0 +1,48 @@
+{% extends "board/base.html" %}
+{% load otp_webauthn %}
+{% block title %}Mon compte{% endblock %}
+{% block content %}
+<h1>Mon compte</h1>
+
+<section>
+  <h2>Notifications</h2>
+  <button type="button" id="push-enable">Activer les notifications sur cet appareil</button>
+</section>
+
+<section>
+  <h2>Appareils avec empreinte</h2>
+  {% if passkeys %}
+  <ul>
+    {% for passkey in passkeys %}
+    <li>
+      {{ passkey.name }}
+      <form method="post" action="{% url 'remove-passkey' passkey.pk %}">
+        {% csrf_token %}
+        <button type="submit">Retirer</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Aucun appareil enregistré.</p>
+  {% endif %}
+  <div id="passkey-registration-placeholder"></div>
+  <template id="passkey-registration-available-template">
+    <p><button type="button" id="passkey-register-button">Ajouter cet appareil</button></p>
+    <p id="passkey-register-status-message"></p>
+  </template>
+  <template id="passkey-registration-unavailable-template">
+    <p>Cet appareil ne permet pas la connexion par empreinte.</p>
+  </template>
+</section>
+
+<section>
+  <h2>Changer le mot de passe</h2>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Changer le mot de passe</button>
+  </form>
+</section>
+{% endblock %}
+{% block scripts %}{% render_otp_webauthn_register_scripts %}{% endblock %}

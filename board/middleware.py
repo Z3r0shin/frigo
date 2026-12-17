@@ -1,12 +1,16 @@
 from django.contrib.auth.views import redirect_to_login
 
 # Paths that load without signing in. Entries ending in "/" are prefixes, the others are exact.
-# Task 6 adds the passkey login endpoints, one by one.
+# The passkey package's passwordless-login endpoints are named one by one (never the whole /webauthn/ prefix);
+# its registration endpoints stay behind sign-in. jsi18n holds the login page's button texts.
 ALLOWED_ANONYMOUS_PATHS = (
     "/connexion/",
     "/static/",
     "/manifest.webmanifest",
     "/sw.js",
+    "/webauthn/authentication/begin/",
+    "/webauthn/authentication/complete/",
+    "/webauthn/jsi18n/",
 )
 
 

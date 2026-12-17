@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -68,6 +69,12 @@ MIDDLEWARE = [
 AUTHENTICATION_BACKENDS = [
     "axes.backends.AxesStandaloneBackend",
     "django.contrib.auth.backends.ModelBackend",
+    "django_otp_webauthn.backends.WebAuthnBackend",
+]
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
+    {"NAME": "board.passwords.FamilyPasswordValidator"},
 ]
 
 ROOT_URLCONF = "fridge.urls"
@@ -120,7 +127,9 @@ CSRF_COOKIE_SECURE = not DEBUG
 # the public origin is set explicitly above.
 
 AXES_FAILURE_LIMIT = 5
-AXES_COOLOFF_TIME = 0.25  # hours: 15 minutes
+AXES_COOLOFF_TIME = timedelta(minutes=15)
+AXES_CLIENT_IP_CALLABLE = lambda request: None  # noqa: E731  (lock by username only, never by address)
+AXES_LOCKOUT_TEMPLATE = "board/verrouille.html"
 AXES_LOCKOUT_PARAMETERS = ["username"]
 AXES_RESET_ON_SUCCESS = True
 # axes W006 warns that locking by username alone lets an attacker rotate IPs or cookies. That is the intended

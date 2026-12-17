@@ -1,0 +1,24 @@
+{% extends "board/base.html" %}
+{% load otp_webauthn %}
+{% block title %}Connexion{% endblock %}
+{% block content %}
+<h1>Connexion</h1>
+<form method="post">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <p><label for="{{ form.username.id_for_label }}">Nom d'utilisateur</label> {{ form.username }}</p>
+  <p><label for="{{ form.password.id_for_label }}">Mot de passe</label> {{ form.password }}</p>
+  <input type="hidden" name="next" value="{{ next }}">
+  <input type="hidden" name="push_endpoint" value="">
+  <button type="submit">Se connecter</button>
+</form>
+<div id="passkey-verification-placeholder"></div>
+<template id="passkey-verification-available-template">
+  <p><button type="button" id="passkey-verification-button">Se connecter avec l'empreinte ou Windows Hello</button></p>
+  <p id="passkey-verification-status-message"></p>
+</template>
+<template id="passkey-verification-unavailable-template">
+  <p>Cet appareil ne permet pas la connexion par empreinte.</p>
+</template>
+{% endblock %}
+{% block scripts %}{% render_otp_webauthn_auth_scripts username_field_selector="#id_username" %}{% endblock %}
