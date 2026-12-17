@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from . import notify
+from . import deadlines, notify
 from .models import Category, Event, EventKind, Member, Note, Role, Status, member_of
 
 ANSWER_STATUSES = (Status.ACCEPTE, Status.REFUSE, Status.FAIT)
@@ -33,8 +33,8 @@ def _check_deadline(deadline, now):
 
 
 def _echu_moment_ahead(deadline, now):
-    # Local stand-in until Task 5 owns echu_moment: a deadline from tomorrow on has not passed yet.
-    return deadline is not None and deadline >= _local_date(now) + timedelta(days=1)
+    """True when the deadline's Échu moment has not come yet (no deadline counts as not passed)."""
+    return deadline is None or deadlines.echu_moment(deadline) > now
 
 
 def _invalid_message(exc):
@@ -116,7 +116,7 @@ def edit_note(actor, note, *, text, category, private, deadline, now):
             "deadline": note.deadline.isoformat() if note.deadline else None,
         }
         note.text, note.category, note.private, note.deadline = text, category, private, deadline
-        if note.status == Status.ECHU and (deadline is None or _echu_moment_ahead(deadline, now)):
+        if note.status == Status.ECHU and _echu_moment_ahead(deadline, now):
             note.status = Status.NOUVEAU
         note.changed_at = now
         try:
