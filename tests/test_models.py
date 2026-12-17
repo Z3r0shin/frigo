@@ -133,19 +133,67 @@ def test_event_defaults(note, papa):
     assert e.at is not None
 
 
-def test_notification_cascades_and_public_id(note, lea, papa):
+def test_notification_defaults(note, lea, papa):
     e = Event.objects.create(note=note, kind=EventKind.POSTED, actor=papa.account)
     n = Notification.objects.create(recipient=lea.account, event=e)
     assert n.read_at is None
     assert isinstance(n.public_id, uuid.UUID)
-    pk = n.pk
-    Notification.objects.filter(pk=pk).delete()
-    n = Notification.objects.create(recipient=lea.account, event=e)
-    # Notifications belong to the account: deleting a bare account removes them.
+
+
+def test_notification_deleted_with_recipient(note, papa):
+    e = Event.objects.create(note=note, kind=EventKind.POSTED, actor=papa.account)
     other = User.objects.create_user("tmp", password="x")
-    n2 = Notification.objects.create(recipient=other, event=e)
+    n = Notification.objects.create(recipient=other, event=e)
     other.delete()
-    assert not Notification.objects.filter(pk=n2.pk).exists()
+    assert not Notification.objects.filter(pk=n.pk).exists()
+
+
+def test_notification_deleted_with_event(note, papa, lea):
+    e = Event.objects.create(note=note, kind=EventKind.POSTED, actor=papa.account)
+    n = Notification.objects.create(recipient=lea.account, event=e)
+    e.delete()
+    assert not Notification.objects.filter(pk=n.pk).exists()
+
+
+def test_bare_actor_account_cannot_be_deleted(note):
+    bare = User.objects.create_user("bare", password="x")
+    Event.objects.create(note=note, kind=EventKind.ANSWERED, actor=bare)
+    with pytest.raises(ProtectedError):
+        bare.delete()
+
+
+def test_bare_made_by_account_cannot_be_deleted(lea, category):
+    bare = User.objects.create_user("bare2", password="x")
+    Note.objects.create(kid=lea, made_by=bare, text="x", category=category)
+    with pytest.raises(ProtectedError):
+        bare.delete()
+
+
+def test_member_of_account_without_member(db):
+    bare = User.objects.create_superuser("root", password="x")
+    assert member_of(bare) is None
+
+
+def test_made_by_parent_without_member(lea, category):
+    bare = User.objects.create_superuser("root", password="x")
+    n = Note.objects.create(kid=lea, made_by=bare, text="x", category=category)
+    assert n.made_by_parent is False
+
+
+@pytest.mark.parametrize("field,value", [("recent_days", 0), ("warning_hour", 24)])
+def test_board_settings_rejects_out_of_range(db, field, value):
+    s = BoardSettings.get()
+    setattr(s, field, value)
+    with pytest.raises(ValidationError) as exc:
+        s.full_clean()
+    assert field in exc.value.message_dict
+
+
+@pytest.mark.parametrize("field,value", [("recent_days", 1), ("warning_hour", 0), ("warning_hour", 23)])
+def test_board_settings_accepts_range_edges(db, field, value):
+    s = BoardSettings.get()
+    setattr(s, field, value)
+    s.full_clean()
 
 
 def test_push_subscription_unique_endpoint(lea):

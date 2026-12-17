@@ -2,6 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -56,7 +57,8 @@ class Member(models.Model):
 
 
 def member_of(user):
-    return user.member
+    """The account's Member, or None for an account that has none (e.g. a fresh createsuperuser)."""
+    return Member.objects.filter(account=user).first()
 
 
 class Category(models.Model):
@@ -91,7 +93,8 @@ class Note(models.Model):
 
     @property
     def made_by_parent(self):
-        return self.made_by.member.is_parent
+        member = member_of(self.made_by)
+        return member is not None and member.is_parent
 
     def clean(self):
         super().clean()
@@ -132,8 +135,8 @@ class PushSubscription(models.Model):
 
 
 class BoardSettings(models.Model):
-    recent_days = models.PositiveIntegerField(default=7)
-    warning_hour = models.PositiveSmallIntegerField(default=19)
+    recent_days = models.PositiveIntegerField(default=7, validators=[MinValueValidator(1)])
+    warning_hour = models.PositiveSmallIntegerField(default=19, validators=[MaxValueValidator(23)])
 
     class Meta:
         verbose_name_plural = "board settings"

@@ -125,3 +125,7 @@ def test_secret_files_are_private(settings, tmp_path):
     call_command("init_secrets")
     for name in ("secret_key", "vapid_private.pem"):
         assert (tmp_path / name).stat().st_mode & 0o777 == 0o600
+
+
+def test_system_check_passes_under_test_settings():
+    call_command("check")

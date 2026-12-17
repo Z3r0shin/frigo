@@ -29,6 +29,12 @@ if FRIDGE_PUBLIC_HOST:
     OTP_WEBAUTHN_ALLOWED_ORIGINS = [FRIDGE_PUBLIC_ORIGIN]
 else:
     CSRF_TRUSTED_ORIGINS = []
+    if DEBUG:
+        OTP_WEBAUTHN_RP_ID = "localhost"
+        OTP_WEBAUTHN_ALLOWED_ORIGINS = ["http://localhost:8000"]
+    # Production without FRIDGE_PUBLIC_HOST fails `manage.py check` on purpose.
+
+OTP_WEBAUTHN_RP_NAME = "Babillard familial"
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -117,6 +123,9 @@ AXES_FAILURE_LIMIT = 5
 AXES_COOLOFF_TIME = 0.25  # hours: 15 minutes
 AXES_LOCKOUT_PARAMETERS = ["username"]
 AXES_RESET_ON_SUCCESS = True
+# axes W006 warns that locking by username alone lets an attacker rotate IPs or cookies. That is the intended
+# design (lock by username only, so a kid on a shared network is not locked out by someone else's guesses).
+SILENCED_SYSTEM_CHECKS = ["axes.W006"]
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
