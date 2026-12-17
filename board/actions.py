@@ -37,6 +37,13 @@ def _echu_moment_ahead(deadline, now):
     return deadline is not None and deadline >= _local_date(now) + timedelta(days=1)
 
 
+def _invalid_message(exc):
+    """A fixed Quebec French message for a model validation error (the model's own texts are English)."""
+    if "kid" in getattr(exc, "error_dict", {}):
+        return "La note doit être destinée à un enfant."
+    return "La note est incomplète ou invalide."
+
+
 def _lock(note):
     """Re-read the note inside the transaction (a no-op lock on SQLite, where IMMEDIATE does the locking)."""
     return Note.objects.select_for_update().select_related("kid", "made_by", "category").get(pk=note.pk)
@@ -48,6 +55,7 @@ def _record(note, kind, actor, now, **fields):
     return event
 
 
+# Actions rely on _may_change/answerers excluding siblings; views must fetch the note via get_visible_note first.
 def _may_change(actor, member, note):
     """The maker, or any parent when a parent made the note."""
     return note.made_by_id == actor.pk or (member.is_parent and note.made_by_parent)
@@ -61,7 +69,7 @@ def answerers(note):
     if not note.made_by_parent:
         return parents
     kid_account = note.kid.account
-    if kid_account is not None:
+    if kid_account is not None and kid_account.is_active:
         return [kid_account]
     return parents
 
@@ -81,7 +89,7 @@ def post_note(actor, *, kid, text, category, private, deadline, now):
         try:
             note.full_clean(exclude=["public_id"])
         except ValidationError as exc:
-            raise NotAllowed("; ".join(exc.messages)) from exc
+            raise NotAllowed(_invalid_message(exc)) from exc
         note.save()
         _record(note, EventKind.POSTED, actor, now)
     return note
@@ -91,12 +99,12 @@ def edit_note(actor, note, *, text, category, private, deadline, now):
     member = _member(actor)
     with transaction.atomic():
         note = _lock(note)
+        if not _may_change(actor, member, note):
+            raise NotAllowed("Vous ne pouvez pas modifier cette note.")
         if note.withdrawn_at is not None:
             raise NotAllowed("Cette note est retirée.")
         if note.first_answered_at is not None:
             raise NotAllowed("Cette note a déjà reçu une réponse.")
-        if not _may_change(actor, member, note):
-            raise NotAllowed("Vous ne pouvez pas modifier cette note.")
         if category.pk != note.category_id and not category.active:
             raise NotAllowed("Cette catégorie est retirée.")
         if deadline != note.deadline:
@@ -108,13 +116,13 @@ def edit_note(actor, note, *, text, category, private, deadline, now):
             "deadline": note.deadline.isoformat() if note.deadline else None,
         }
         note.text, note.category, note.private, note.deadline = text, category, private, deadline
-        if note.status == Status.ECHU and _echu_moment_ahead(deadline, now):
+        if note.status == Status.ECHU and (deadline is None or _echu_moment_ahead(deadline, now)):
             note.status = Status.NOUVEAU
         note.changed_at = now
         try:
             note.full_clean(exclude=["public_id"])
         except ValidationError as exc:
-            raise NotAllowed("; ".join(exc.messages)) from exc
+            raise NotAllowed(_invalid_message(exc)) from exc
         note.save()
         _record(note, EventKind.EDITED, actor, now, data={"old": old})
     return note
@@ -124,10 +132,10 @@ def withdraw_note(actor, note, *, now):
     member = _member(actor)
     with transaction.atomic():
         note = _lock(note)
-        if note.withdrawn_at is not None:
-            raise NotAllowed("Cette note est déjà retirée.")
         if not _may_change(actor, member, note):
             raise NotAllowed("Vous ne pouvez pas retirer cette note.")
+        if note.withdrawn_at is not None:
+            raise NotAllowed("Cette note est déjà retirée.")
         note.withdrawn_at = now
         note.changed_at = now
         note.save(update_fields=["withdrawn_at", "changed_at"])
@@ -141,10 +149,10 @@ def answer_note(actor, note, *, status, comment, now):
         raise NotAllowed("Réponse invalide.")
     with transaction.atomic():
         note = _lock(note)
-        if note.withdrawn_at is not None:
-            raise NotAllowed("Cette note est retirée.")
         if actor.pk not in {a.pk for a in answerers(note)}:
             raise NotAllowed("Ce n'est pas à vous de répondre à cette note.")
+        if note.withdrawn_at is not None:
+            raise NotAllowed("Cette note est retirée.")
         note.status = status
         note.changed_at = now
         fields = ["status", "changed_at"]

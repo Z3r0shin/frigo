@@ -226,3 +226,49 @@ def test_actions_call_notify(fam, monkeypatch):
     withdraw_note(fam.papa.account, note, now=NOW)
     assert seen == ["posted", "edited", "answered", "withdrawn"]
     assert Event.objects.count() == 4
+
+
+def test_edit_echu_note_to_no_deadline_goes_back_to_nouveau(fam):
+    note = make_note(fam.lea, fam.lea, fam.achats, status=Status.ECHU, deadline=date(2026, 12, 1))
+    note = edit(fam, fam.lea, note, deadline=None)
+    assert note.status == Status.NOUVEAU and note.deadline is None
+
+
+def test_edit_non_echu_deadline_to_past_or_today_refused(fam):
+    note = post(fam, fam.lea, fam.lea, deadline=TOMORROW)
+    for bad in (TODAY, date(2026, 12, 1)):
+        with pytest.raises(NotAllowed):
+            edit(fam, fam.lea, note, deadline=bad)
+
+
+def test_inactive_kid_account_falls_back_to_parents(fam):
+    note = post(fam, fam.papa, fam.lea)
+    fam.lea.account.is_active = False
+    fam.lea.account.save()
+    assert set(answerers(note)) == {fam.papa.account, fam.maman.account}
+
+
+def test_unauthorized_gets_same_message_whatever_the_state(fam):
+    note = post(fam, fam.lea, fam.lea)
+    msgs = set()
+    for _ in range(2):
+        with pytest.raises(NotAllowed) as e:
+            edit(fam, fam.zoe, note, text="x")
+        msgs.add(str(e.value))
+        withdraw_note(fam.lea.account, note, now=NOW) if not note.withdrawn_at else None
+        note.refresh_from_db()
+    assert len(msgs) == 1
+    with pytest.raises(NotAllowed) as a:
+        answer_note(fam.zoe.account, note, status="fait", comment="", now=NOW)
+    assert "répondre" in str(a.value)
+
+
+def test_validation_error_message_is_french(fam, monkeypatch):
+    with pytest.raises(NotAllowed) as e:
+        post(fam, fam.papa, fam.lea, text="")
+    assert "invalide" in str(e.value)
+    fam.theo.role = "parent"
+    fam.theo.save()
+    with pytest.raises(NotAllowed) as e:
+        post(fam, fam.papa, fam.theo)
+    assert "enfant" in str(e.value)

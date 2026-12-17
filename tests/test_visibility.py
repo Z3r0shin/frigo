@@ -54,3 +54,11 @@ def test_account_without_member_sees_nothing(fam, django_user_model):
     assert not visible_notes(stray).exists()
     with pytest.raises(Http404):
         get_visible_note(stray, fam.open_note.public_id)
+
+
+def test_malformed_id_is_404_like_unknown(fam):
+    with pytest.raises(Http404) as bad:
+        get_visible_note(fam.zoe.account, "not-a-uuid")
+    with pytest.raises(Http404) as unknown:
+        get_visible_note(fam.zoe.account, uuid.uuid4())
+    assert str(bad.value) == str(unknown.value)
