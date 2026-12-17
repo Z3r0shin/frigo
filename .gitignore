@@ -1,0 +1,7 @@
+.venv/
+data/
+staticfiles/
+__pycache__/
+private.md
+*.sqlite3
+.pytest_cache/
