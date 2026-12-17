@@ -66,11 +66,18 @@ def run_tick(now):
     hour = BoardSettings.get().warning_hour
     pks = list(
         Note.objects.filter(status=Status.NOUVEAU, withdrawn_at__isnull=True, deadline__isnull=False)
+        .order_by("pk")
         .values_list("pk", flat=True)
     )
     for pk in pks:
-        _tick_note(pk, now, hour)
-    backup_if_due(now)
+        try:
+            _tick_note(pk, now, hour)
+        except Exception:  # noqa: BLE001 - one bad note must not stop the others or the backup
+            logger.exception("Tick failed for note %s", pk)
+    try:
+        backup_if_due(now)
+    except Exception:  # noqa: BLE001
+        logger.exception("Backup failed")
 
 
 def backup_if_due(now):
@@ -86,6 +93,7 @@ def backup_if_due(now):
     partial = target.with_name(target.name + ".part")
     partial.unlink(missing_ok=True)
     connection.ensure_connection()
+    # The database runs in WAL mode (settings), so this single-step copy never blocks writers.
     dest = sqlite3.connect(partial)
     try:
         connection.connection.backup(dest)

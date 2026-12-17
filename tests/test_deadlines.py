@@ -29,6 +29,11 @@ def fam():
     return make_family()
 
 
+def changed_at_of(note):
+    note.refresh_from_db()
+    return note.changed_at
+
+
 def kinds(note):
     return [e.kind for e in Event.objects.filter(note=note)]
 
@@ -71,12 +76,12 @@ def test_tick_warns_once(fam):
     deadlines.run_tick(warn - timedelta(minutes=1))
     assert kinds(note) == []
     deadlines.run_tick(warn)
-    changed = Note_changed(note)
+    changed = changed_at_of(note)
     deadlines.run_tick(warn + timedelta(minutes=1))
     deadlines.run_tick(warn + timedelta(hours=2))
     assert kinds(note) == [EventKind.WARNING_SENT]
     assert Event.objects.get().data == {"deadline": "2027-02-19"}
-    assert Note_changed(note) == changed
+    assert changed_at_of(note) == changed
     # Moving the deadline later re-arms the warning.
     note.deadline = date(2027, 2, 20)
     note.save()
@@ -84,11 +89,6 @@ def test_tick_warns_once(fam):
     assert kinds(note) == [EventKind.WARNING_SENT]
     deadlines.run_tick(deadlines.warning_moment(date(2027, 2, 20), 19))
     assert kinds(note) == [EventKind.WARNING_SENT, EventKind.WARNING_SENT]
-
-
-def Note_changed(note):
-    note.refresh_from_db()
-    return note.changed_at
 
 
 def test_warning_hour_setting(fam):
@@ -153,11 +153,21 @@ def test_echu_notifies_kid_and_parents(fam):
     }
 
 
-def test_backup_daily_and_pruned(tmp_path):
+def test_backup_daily_and_pruned(tmp_path, fam):
+    make_note(fam.lea, fam.papa, fam.achats)
     assert deadlines.backup_if_due(local(2027, 2, 1, 2, 59)) is None
     first = deadlines.backup_if_due(local(2027, 2, 1, 3, 0))
     assert first == tmp_path / "backups" / "fridge-2027-02-01.sqlite3"
     assert first.exists() and first.stat().st_size > 0
+    import sqlite3
+
+    from board.models import Note
+
+    copy = sqlite3.connect(first)
+    try:
+        assert copy.execute("select count(*) from board_note").fetchone()[0] == Note.objects.count() >= 1
+    finally:
+        copy.close()
     assert deadlines.backup_if_due(local(2027, 2, 1, 3, 1)) is None
     assert deadlines.backup_if_due(local(2027, 2, 1, 23, 0)) is None
     for day in range(2, 17):
@@ -188,3 +198,43 @@ def test_ticker_survives_a_failing_tick(monkeypatch, caplog):
     monkeypatch.setattr(deadlines, "run_tick", boom)
     call_command("ticker", "--once")
     assert "Tick failed" in caplog.text
+
+
+@pytest.mark.parametrize("day", [date(2027, 3, 15), date(2027, 11, 8)])
+def test_tick_echu_at_local_midnight_across_dst(fam, day):
+    note = make_note(fam.lea, fam.papa, fam.achats, deadline=day)
+    deadlines.run_tick(local(day.year, day.month, day.day, 0) - timedelta(minutes=1))
+    assert kinds(note) == [EventKind.WARNING_SENT]
+    deadlines.run_tick(local(day.year, day.month, day.day, 0))
+    note.refresh_from_db()
+    assert note.status == Status.ECHU
+
+
+@pytest.mark.parametrize("eve", [date(2027, 3, 14), date(2027, 11, 7)])
+def test_tick_warns_at_local_19h_across_dst(fam, eve):
+    note = make_note(fam.lea, fam.papa, fam.achats, deadline=eve + timedelta(days=1))
+    deadlines.run_tick(local(eve.year, eve.month, eve.day, 18, 59))
+    assert kinds(note) == []
+    deadlines.run_tick(local(eve.year, eve.month, eve.day, 19))
+    assert kinds(note) == [EventKind.WARNING_SENT]
+
+
+def test_one_failing_note_does_not_stop_the_tick(fam, monkeypatch, tmp_path):
+    from board import notify
+
+    bad = make_note(fam.lea, fam.papa, fam.achats, deadline=date(2027, 2, 19))
+    good = make_note(fam.zoe, fam.papa, fam.achats, deadline=date(2027, 2, 19))
+    real = notify.on_event
+
+    def flaky(event):
+        if event.note_id == bad.pk:
+            raise RuntimeError("push broke")
+        return real(event)
+
+    monkeypatch.setattr(notify, "on_event", flaky)
+    deadlines.run_tick(local(2027, 2, 19, 4))
+    good.refresh_from_db()
+    bad.refresh_from_db()
+    assert good.status == Status.ECHU
+    assert bad.status == Status.NOUVEAU  # its own transaction rolled back
+    assert (tmp_path / "backups" / "fridge-2027-02-19.sqlite3").exists()
