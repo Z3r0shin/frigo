@@ -1,0 +1,144 @@
+import uuid
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.utils import timezone
+
+
+class Role(models.TextChoices):
+    PARENT = "parent", "Parent"
+    KID = "kid", "Enfant"
+
+
+class Status(models.TextChoices):
+    NOUVEAU = "nouveau", "Nouveau"
+    ACCEPTE = "accepte", "Accepté"
+    REFUSE = "refuse", "Refusé"
+    FAIT = "fait", "Fait"
+    ECHU = "echu", "Échu"
+
+
+class EventKind(models.TextChoices):
+    POSTED = "posted", "Publiée"
+    EDITED = "edited", "Modifiée"
+    WITHDRAWN = "withdrawn", "Retirée"
+    ANSWERED = "answered", "Répondue"
+    ECHU = "echu", "Échue"
+    WARNING_SENT = "warning_sent", "Rappel envoyé"
+
+
+class Member(models.Model):
+    """A person on the board. The youngest kid may have no account."""
+
+    name = models.CharField(max_length=60)
+    role = models.CharField(max_length=10, choices=Role.choices)
+    account = models.OneToOneField(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="member"
+    )
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def is_parent(self):
+        return self.role == Role.PARENT
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if self.account_id is not None:
+            account = self.account
+            parent = self.is_parent
+            if account.is_staff != parent or account.is_superuser != parent:
+                account.is_staff = parent
+                account.is_superuser = parent
+                account.save(update_fields=["is_staff", "is_superuser"])
+
+
+def member_of(user):
+    return user.member
+
+
+class Category(models.Model):
+    name = models.CharField(max_length=60)
+    order = models.PositiveIntegerField(default=0)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["order", "name"]
+        verbose_name_plural = "categories"
+
+    def __str__(self):
+        return self.name
+
+
+class Note(models.Model):
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    kid = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="notes")
+    made_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="notes_made")
+    text = models.TextField()
+    category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name="notes")
+    private = models.BooleanField(default=False)
+    deadline = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.NOUVEAU)
+    withdrawn_at = models.DateTimeField(null=True, blank=True)
+    first_answered_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    changed_at = models.DateTimeField(default=timezone.now)
+
+    def __str__(self):
+        return f"{self.kid} : {self.text[:30]}"
+
+    @property
+    def made_by_parent(self):
+        return self.made_by.member.is_parent
+
+    def clean(self):
+        super().clean()
+        # A database constraint cannot check another table, so the rule lives here.
+        if self.kid_id is not None and self.kid.role != Role.KID:
+            raise ValidationError({"kid": "The note's kid must be a member with the kid role."})
+
+
+class Event(models.Model):
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    note = models.ForeignKey(Note, on_delete=models.PROTECT, related_name="events")
+    kind = models.CharField(max_length=15, choices=EventKind.choices)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="events"
+    )
+    at = models.DateTimeField(default=timezone.now)
+    status = models.CharField(max_length=10, choices=Status.choices, blank=True, default="")
+    comment = models.TextField(blank=True, default="")
+    data = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["at", "id"]
+
+
+class Notification(models.Model):
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications")
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="notifications")
+    read_at = models.DateTimeField(null=True, blank=True)
+
+
+class PushSubscription(models.Model):
+    account = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="push_subscriptions")
+    endpoint = models.TextField(unique=True)
+    p256dh = models.CharField(max_length=255)
+    auth = models.CharField(max_length=255)
+    created_at = models.DateTimeField(default=timezone.now)
+
+
+class BoardSettings(models.Model):
+    recent_days = models.PositiveIntegerField(default=7)
+    warning_hour = models.PositiveSmallIntegerField(default=19)
+
+    class Meta:
+        verbose_name_plural = "board settings"
+
+    @classmethod
+    def get(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
