@@ -5,17 +5,18 @@ from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-DEBUG = bool(os.environ.get("FRIDGE_DEBUG"))
+DEBUG = os.environ.get("FRIDGE_DEBUG", "").strip().lower() in ("1", "true", "yes")
 
 DATA_DIR = Path(os.environ.get("FRIDGE_DATA_DIR", BASE_DIR / "data"))
 
 _secret_file = DATA_DIR / "secret_key"
-if _secret_file.exists():
-    SECRET_KEY = _secret_file.read_text().strip()
+_secret = _secret_file.read_text().strip() if _secret_file.exists() else ""
+if _secret:
+    SECRET_KEY = _secret
 elif DEBUG:
     SECRET_KEY = "development-only-key"
 else:
-    raise ImproperlyConfigured(f"{_secret_file} is missing: run `manage.py init_secrets` first.")
+    raise ImproperlyConfigured(f"{_secret_file} is missing or empty: run `manage.py init_secrets` first.")
 
 FRIDGE_PUBLIC_HOST = os.environ.get("FRIDGE_PUBLIC_HOST", "")
 FRIDGE_PUSH_CONTACT = os.environ.get("FRIDGE_PUSH_CONTACT", "")

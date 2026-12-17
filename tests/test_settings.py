@@ -1,20 +1,21 @@
 import base64
 import importlib.util
+import os
 from pathlib import Path
 
 import pytest
-from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
 
 SETTINGS_FILE = Path(__file__).resolve().parent.parent / "fridge" / "settings.py"
 
 
-def load_settings(monkeypatch, tmp_path, **env):
+def load_settings(monkeypatch, tmp_path, secret="test-key", **env):
     """Import a fresh copy of fridge/settings.py under the given environment."""
     for name in ("FRIDGE_DEBUG", "FRIDGE_PUBLIC_HOST", "FRIDGE_PUSH_CONTACT"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("FRIDGE_DATA_DIR", str(tmp_path))
-    (tmp_path / "secret_key").write_text("test-key")
+    (tmp_path / "secret_key").write_text(secret)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     spec = importlib.util.spec_from_file_location("fridge_settings_copy", SETTINGS_FILE)
@@ -78,3 +79,49 @@ def test_init_secrets_creates_and_keeps(settings, tmp_path):
     assert len(raw) == 65 and raw[0] == 4  # uncompressed P-256 point
     call_command("init_secrets")
     assert {n: (tmp_path / n).read_bytes() for n in names} == first
+
+
+@pytest.mark.parametrize("value", ["0", "false", "no", ""])
+def test_debug_flag_other_than_true_values_is_production(monkeypatch, tmp_path, value):
+    s = load_settings(monkeypatch, tmp_path, FRIDGE_DEBUG=value)
+    assert s.DEBUG is False
+    assert s.SESSION_COOKIE_SECURE is True
+
+
+@pytest.mark.parametrize("value", ["1", "true", "YES"])
+def test_debug_flag_true_values(monkeypatch, tmp_path, value):
+    assert load_settings(monkeypatch, tmp_path, FRIDGE_DEBUG=value).DEBUG is True
+
+
+def test_empty_secret_key_file_is_missing(monkeypatch, tmp_path):
+    with pytest.raises(ImproperlyConfigured):
+        load_settings(monkeypatch, tmp_path, secret="")
+
+
+def test_init_secrets_fills_only_what_is_missing(settings, tmp_path):
+    settings.DATA_DIR = tmp_path
+    (tmp_path / "secret_key").write_text("kept-key")
+    call_command("init_secrets")
+    assert (tmp_path / "secret_key").read_text() == "kept-key"
+    assert (tmp_path / "vapid_private.pem").stat().st_size > 0
+    assert (tmp_path / "vapid_public.txt").stat().st_size > 0
+
+
+def test_init_secrets_replaces_empty_file_and_leaves_no_leftovers(settings, tmp_path):
+    settings.DATA_DIR = tmp_path
+    (tmp_path / "secret_key").write_text("")
+    call_command("init_secrets")
+    assert (tmp_path / "secret_key").stat().st_size > 0
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "secret_key",
+        "vapid_private.pem",
+        "vapid_public.txt",
+    ]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not report POSIX file modes")
+def test_secret_files_are_private(settings, tmp_path):
+    settings.DATA_DIR = tmp_path
+    call_command("init_secrets")
+    for name in ("secret_key", "vapid_private.pem"):
+        assert (tmp_path / name).stat().st_mode & 0o777 == 0o600
