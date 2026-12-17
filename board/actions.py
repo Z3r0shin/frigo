@@ -1,0 +1,156 @@
+"""The note actions: post, edit, withdraw, answer. Views and the API both call these, so each rule exists once."""
+from datetime import timedelta
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from . import notify
+from .models import Category, Event, EventKind, Member, Note, Role, Status, member_of
+
+ANSWER_STATUSES = (Status.ACCEPTE, Status.REFUSE, Status.FAIT)
+
+
+class NotAllowed(Exception):
+    """The action is refused; the message is user-facing French."""
+
+
+def _member(actor):
+    member = member_of(actor)
+    if member is None:
+        raise NotAllowed("Ce compte n'est pas un membre de la famille.")
+    return member
+
+
+def _local_date(now):
+    return timezone.localtime(now).date()
+
+
+def _check_deadline(deadline, now):
+    if deadline is not None and deadline < _local_date(now) + timedelta(days=1):
+        raise NotAllowed("L'échéance doit être demain ou plus tard.")
+
+
+def _echu_moment_ahead(deadline, now):
+    # Local stand-in until Task 5 owns echu_moment: a deadline from tomorrow on has not passed yet.
+    return deadline is not None and deadline >= _local_date(now) + timedelta(days=1)
+
+
+def _lock(note):
+    """Re-read the note inside the transaction (a no-op lock on SQLite, where IMMEDIATE does the locking)."""
+    return Note.objects.select_for_update().select_related("kid", "made_by", "category").get(pk=note.pk)
+
+
+def _record(note, kind, actor, now, **fields):
+    event = Event.objects.create(note=note, kind=kind, actor=actor, at=now, **fields)
+    notify.on_event(event)
+    return event
+
+
+def _may_change(actor, member, note):
+    """The maker, or any parent when a parent made the note."""
+    return note.made_by_id == actor.pk or (member.is_parent and note.made_by_parent)
+
+
+def answerers(note):
+    """The accounts that may answer: the other side from whoever made the note."""
+    parents = list(
+        get_user_model().objects.filter(member__role=Role.PARENT, is_active=True).order_by("pk")
+    )
+    if not note.made_by_parent:
+        return parents
+    kid_account = note.kid.account
+    if kid_account is not None:
+        return [kid_account]
+    return parents
+
+
+def post_note(actor, *, kid, text, category, private, deadline, now):
+    member = _member(actor)
+    if not member.is_parent and kid.pk != member.pk:
+        raise NotAllowed("Un enfant ne peut publier que pour lui-même.")
+    if not category.active:
+        raise NotAllowed("Cette catégorie est retirée.")
+    _check_deadline(deadline, now)
+    with transaction.atomic():
+        note = Note(
+            kid=kid, made_by=actor, text=text, category=category, private=private,
+            deadline=deadline, created_at=now, changed_at=now,
+        )
+        try:
+            note.full_clean(exclude=["public_id"])
+        except ValidationError as exc:
+            raise NotAllowed("; ".join(exc.messages)) from exc
+        note.save()
+        _record(note, EventKind.POSTED, actor, now)
+    return note
+
+
+def edit_note(actor, note, *, text, category, private, deadline, now):
+    member = _member(actor)
+    with transaction.atomic():
+        note = _lock(note)
+        if note.withdrawn_at is not None:
+            raise NotAllowed("Cette note est retirée.")
+        if note.first_answered_at is not None:
+            raise NotAllowed("Cette note a déjà reçu une réponse.")
+        if not _may_change(actor, member, note):
+            raise NotAllowed("Vous ne pouvez pas modifier cette note.")
+        if category.pk != note.category_id and not category.active:
+            raise NotAllowed("Cette catégorie est retirée.")
+        if deadline != note.deadline:
+            _check_deadline(deadline, now)
+        old = {
+            "text": note.text,
+            "category": note.category_id,
+            "private": note.private,
+            "deadline": note.deadline.isoformat() if note.deadline else None,
+        }
+        note.text, note.category, note.private, note.deadline = text, category, private, deadline
+        if note.status == Status.ECHU and _echu_moment_ahead(deadline, now):
+            note.status = Status.NOUVEAU
+        note.changed_at = now
+        try:
+            note.full_clean(exclude=["public_id"])
+        except ValidationError as exc:
+            raise NotAllowed("; ".join(exc.messages)) from exc
+        note.save()
+        _record(note, EventKind.EDITED, actor, now, data={"old": old})
+    return note
+
+
+def withdraw_note(actor, note, *, now):
+    member = _member(actor)
+    with transaction.atomic():
+        note = _lock(note)
+        if note.withdrawn_at is not None:
+            raise NotAllowed("Cette note est déjà retirée.")
+        if not _may_change(actor, member, note):
+            raise NotAllowed("Vous ne pouvez pas retirer cette note.")
+        note.withdrawn_at = now
+        note.changed_at = now
+        note.save(update_fields=["withdrawn_at", "changed_at"])
+        _record(note, EventKind.WITHDRAWN, actor, now)
+    return note
+
+
+def answer_note(actor, note, *, status, comment, now):
+    _member(actor)
+    if status not in ANSWER_STATUSES:
+        raise NotAllowed("Réponse invalide.")
+    with transaction.atomic():
+        note = _lock(note)
+        if note.withdrawn_at is not None:
+            raise NotAllowed("Cette note est retirée.")
+        if actor.pk not in {a.pk for a in answerers(note)}:
+            raise NotAllowed("Ce n'est pas à vous de répondre à cette note.")
+        note.status = status
+        note.changed_at = now
+        fields = ["status", "changed_at"]
+        if note.first_answered_at is None:
+            note.first_answered_at = now
+            fields.append("first_answered_at")
+        note.save(update_fields=fields)
+        _record(note, EventKind.ANSWERED, actor, now, status=status, comment=comment)
+    return note
