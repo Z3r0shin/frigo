@@ -1,2 +1,108 @@
+"""Who hears about an event: Notification rows (the bell) and web pushes (the phone)."""
+import json
+import logging
+
+from django.conf import settings
+from django.db import transaction
+from pywebpush import WebPushException, webpush
+
+from .models import EventKind, Notification, Role, Status, member_of
+
+logger = logging.getLogger(__name__)
+
+
+def _parents():
+    from django.contrib.auth import get_user_model
+
+    return set(get_user_model().objects.filter(member__role=Role.PARENT, is_active=True))
+
+
+def _kid_account(note):
+    account = note.kid.account
+    return {account} if account is not None and account.is_active else set()
+
+
+def _actor_is_parent(event):
+    member = member_of(event.actor) if event.actor is not None else None
+    return member is not None and member.is_parent
+
+
+def recipients(event):
+    """The accounts to tell about the event, never its actor."""
+    from .actions import answerers  # actions imports this module
+
+    note, kind = event.note, event.kind
+    if kind == EventKind.POSTED:
+        found = _kid_account(note) | _parents() if note.made_by_parent else _parents()
+    elif kind == EventKind.ANSWERED:
+        found = _kid_account(note) if _actor_is_parent(event) else _parents()
+    elif kind == EventKind.ECHU:
+        found = _kid_account(note) | _parents()
+    elif kind == EventKind.WARNING_SENT:
+        found = set(answerers(note))
+    else:  # edited, withdrawn
+        found = set()
+    found.discard(event.actor)
+    return found
+
+
+def push_title(event):
+    """The push's title. It never carries the note's text."""
+    note = event.note
+    if event.kind == EventKind.POSTED:
+        if note.made_by_parent:
+            return f"Nouvelle note de {member_of(note.made_by).name} pour toi"
+        return f"Nouvelle note de {note.kid.name}"
+    if event.kind == EventKind.ANSWERED:
+        return f"{member_of(event.actor).name} a répondu : {Status(event.status).label}"
+    if event.kind == EventKind.ECHU:
+        return f"Note échue : {note.kid.name}"
+    if event.kind == EventKind.WARNING_SENT:
+        return f"Échéance demain : note de {note.kid.name}"
+    return ""
+
+
 def on_event(event):
-    pass
+    """Write the bell rows now (inside the action's transaction); push once it has committed."""
+    users = sorted(recipients(event), key=lambda u: u.pk)
+    Notification.objects.bulk_create([Notification(recipient=u, event=event) for u in users])
+    if not users:
+        return
+    title, url = push_title(event), f"/notes/{event.note.public_id}/"
+
+    def send_all():
+        for user in users:
+            send_push(user, title, url)
+
+    transaction.on_commit(send_all)
+
+
+def send_push(user, title, url):
+    """Push to each of the user's devices. Never raises: a push must not fail an action or a tick."""
+    contact = settings.FRIDGE_PUSH_CONTACT
+    if not contact:
+        logger.warning("FRIDGE_PUSH_CONTACT is empty: push not sent.")
+        return
+    claims = {"sub": contact if contact.startswith("mailto:") else f"mailto:{contact}"}
+    key = str(settings.DATA_DIR / "vapid_private.pem")
+    data = json.dumps({"title": title, "url": url})
+    for sub in list(user.push_subscriptions.all()):
+        try:
+            webpush(
+                subscription_info={"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}},
+                data=data,
+                vapid_private_key=key,
+                vapid_claims=dict(claims),
+                ttl=86400,
+            )
+        except WebPushException as exc:
+            if getattr(exc.response, "status_code", None) in (404, 410):
+                sub.delete()
+            else:
+                logger.warning("Push to subscription %s failed: %s", sub.pk, exc)
+        except Exception as exc:  # noqa: BLE001 - a push must never break the caller
+            logger.warning("Push to subscription %s failed: %s", sub.pk, exc)
+
+
+def unread_count(user):
+    return Notification.objects.filter(recipient=user, read_at__isnull=True).count()

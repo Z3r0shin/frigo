@@ -1,0 +1,219 @@
+import json
+import logging
+from unittest import mock
+
+import pytest
+import requests
+from pywebpush import WebPushException
+
+from board import notify
+from board.actions import answer_note, post_note, withdraw_note
+from board.models import Event, EventKind, Notification, PushSubscription, Status
+from tests.factories import at, make_family, make_note
+
+pytestmark = pytest.mark.django_db
+
+NOW = at(2026, 12, 17)
+SECRET = "Texte secret de la note"
+
+
+@pytest.fixture
+def fam():
+    return make_family()
+
+
+@pytest.fixture
+def push_ready(settings, tmp_path):
+    settings.DATA_DIR = tmp_path
+    settings.FRIDGE_PUSH_CONTACT = "famille@example.invalid"
+    return tmp_path
+
+
+def event(note, kind, actor=None, **kw):
+    return Event.objects.create(note=note, kind=kind, actor=actor, at=NOW, **kw)
+
+
+def users(*members):
+    return {m.account for m in members}
+
+
+def subscribe(member, endpoint="https://push.example.invalid/1"):
+    return PushSubscription.objects.create(account=member.account, endpoint=endpoint, p256dh="k", auth="a")
+
+
+def test_recipients_table(fam):
+    kid_note = make_note(fam.lea, fam.lea, fam.achats)
+    parent_note = make_note(fam.lea, fam.papa, fam.achats)
+    youngest_note = make_note(fam.theo, fam.papa, fam.achats)
+    # posted
+    assert notify.recipients(event(kid_note, EventKind.POSTED, fam.lea.account)) == users(fam.papa, fam.maman)
+    assert notify.recipients(event(parent_note, EventKind.POSTED, fam.papa.account)) == users(fam.lea, fam.maman)
+    assert notify.recipients(event(youngest_note, EventKind.POSTED, fam.papa.account)) == users(fam.maman)
+    # answered
+    assert notify.recipients(
+        event(kid_note, EventKind.ANSWERED, fam.papa.account, status=Status.FAIT)
+    ) == users(fam.lea)
+    assert notify.recipients(
+        event(parent_note, EventKind.ANSWERED, fam.lea.account, status=Status.FAIT)
+    ) == users(fam.papa, fam.maman)
+    # echu, warning
+    assert notify.recipients(event(kid_note, EventKind.ECHU)) == users(fam.lea, fam.papa, fam.maman)
+    assert notify.recipients(event(youngest_note, EventKind.ECHU)) == users(fam.papa, fam.maman)
+    assert notify.recipients(event(kid_note, EventKind.WARNING_SENT)) == users(fam.papa, fam.maman)
+    assert notify.recipients(event(parent_note, EventKind.WARNING_SENT)) == users(fam.lea)
+    assert notify.recipients(event(youngest_note, EventKind.WARNING_SENT)) == users(fam.papa, fam.maman)
+    # edited, withdrawn
+    assert notify.recipients(event(kid_note, EventKind.EDITED, fam.lea.account)) == set()
+    assert notify.recipients(event(kid_note, EventKind.WITHDRAWN, fam.lea.account)) == set()
+
+
+def test_actor_never_a_recipient(fam):
+    note = make_note(fam.lea, fam.papa, fam.achats)
+    assert fam.papa.account not in notify.recipients(event(note, EventKind.ECHU, fam.papa.account))
+
+
+def test_inactive_accounts_skipped(fam):
+    fam.maman.account.is_active = False
+    fam.maman.account.save()
+    fam.lea.account.is_active = False
+    fam.lea.account.save()
+    note = make_note(fam.lea, fam.papa, fam.achats)
+    assert notify.recipients(event(note, EventKind.ECHU)) == users(fam.papa)
+
+
+def test_private_note_never_reaches_sibling(fam):
+    for maker in (fam.lea, fam.papa):
+        note = make_note(fam.lea, maker, fam.achats, private=True)
+        for kind in EventKind.values:
+            for actor in (fam.lea.account, fam.papa.account, None):
+                got = notify.recipients(event(note, kind, actor, status=Status.FAIT))
+                assert fam.zoe.account not in got and fam.ines.account not in got
+
+
+def test_titles(fam):
+    kid_note = make_note(fam.lea, fam.lea, fam.achats)
+    parent_note = make_note(fam.lea, fam.papa, fam.achats)
+    assert notify.push_title(event(kid_note, EventKind.POSTED, fam.lea.account)) == "Nouvelle note de Léa"
+    assert notify.push_title(event(parent_note, EventKind.POSTED, fam.papa.account)) == "Nouvelle note de Papa pour toi"
+    assert (
+        notify.push_title(event(kid_note, EventKind.ANSWERED, fam.papa.account, status=Status.REFUSE))
+        == "Papa a répondu : Refusé"
+    )
+    assert notify.push_title(event(kid_note, EventKind.ECHU)) == "Note échue : Léa"
+    assert notify.push_title(event(kid_note, EventKind.WARNING_SENT)) == "Échéance demain : note de Léa"
+
+
+def test_on_event_creates_notifications_and_pushes_after_commit(
+    fam, push_ready, django_capture_on_commit_callbacks
+):
+    subscribe(fam.papa)
+    note = make_note(fam.lea, fam.lea, fam.achats, text=SECRET)
+    ev = event(note, EventKind.POSTED, fam.lea.account)
+    with mock.patch("board.notify.webpush") as wp:
+        with django_capture_on_commit_callbacks(execute=True) as callbacks:
+            notify.on_event(ev)
+            assert wp.call_count == 0  # nothing before commit
+        assert len(callbacks) == 1
+    assert set(Notification.objects.filter(event=ev).values_list("recipient", flat=True)) == {
+        fam.papa.account.pk, fam.maman.account.pk,
+    }
+    assert wp.call_count == 1
+    kwargs = wp.call_args.kwargs
+    assert json.loads(kwargs["data"]) == {"title": "Nouvelle note de Léa", "url": f"/notes/{note.public_id}/"}
+    assert kwargs["vapid_private_key"] == str(push_ready / "vapid_private.pem")
+    assert kwargs["vapid_claims"] == {"sub": "mailto:famille@example.invalid"}
+    assert kwargs["ttl"] == 86400
+    assert kwargs["subscription_info"] == {
+        "endpoint": "https://push.example.invalid/1", "keys": {"p256dh": "k", "auth": "a"},
+    }
+
+
+def test_push_payload_has_no_note_text(fam, push_ready, django_capture_on_commit_callbacks):
+    subscribe(fam.papa)
+    subscribe(fam.lea, "https://push.example.invalid/2")
+    with mock.patch("board.notify.webpush") as wp:
+        with django_capture_on_commit_callbacks(execute=True):
+            n = post_note(fam.lea.account, kid=fam.lea, text=SECRET, category=fam.achats,
+                           private=False, deadline=None, now=NOW)
+            answer_note(fam.papa.account, n, status=Status.FAIT, comment=SECRET, now=NOW)
+            withdraw_note(fam.lea.account, n, now=NOW)
+    assert wp.call_count >= 2
+    for call in wp.call_args_list:
+        assert SECRET not in call.kwargs["data"]
+
+
+def test_action_pushes_only_after_commit(fam, push_ready, django_capture_on_commit_callbacks):
+    subscribe(fam.papa)
+    with mock.patch("board.notify.webpush") as wp:
+        with django_capture_on_commit_callbacks(execute=False) as callbacks:
+            post_note(fam.lea.account, kid=fam.lea, text="x", category=fam.achats,
+                      private=False, deadline=None, now=NOW)
+        assert wp.call_count == 0
+        for cb in callbacks:
+            cb()
+        assert wp.call_count == 1
+
+
+def test_gone_subscription_deleted(fam, push_ready, django_capture_on_commit_callbacks, caplog):
+    sub_gone = subscribe(fam.papa, "https://push.example.invalid/gone")
+    sub_500 = subscribe(fam.maman, "https://push.example.invalid/500")
+    note = make_note(fam.lea, fam.lea, fam.achats)
+    ev = event(note, EventKind.POSTED, fam.lea.account)
+
+    def fake(subscription_info, **kw):
+        if subscription_info["endpoint"].endswith("gone"):
+            raise WebPushException("gone", response=mock.Mock(status_code=410))
+        raise WebPushException("boom", response=mock.Mock(status_code=500))
+
+    with mock.patch("board.notify.webpush", side_effect=fake):
+        with caplog.at_level(logging.WARNING, logger="board.notify"):
+            with django_capture_on_commit_callbacks(execute=True):
+                notify.on_event(ev)
+    assert not PushSubscription.objects.filter(pk=sub_gone.pk).exists()
+    assert PushSubscription.objects.filter(pk=sub_500.pk).exists()
+    assert Notification.objects.filter(event=ev).count() == 2
+    assert any(r.name == "board.notify" and r.levelno == logging.WARNING for r in caplog.records)
+
+
+def test_404_deletes_too(fam, push_ready):
+    sub = subscribe(fam.papa)
+    with mock.patch("board.notify.webpush", side_effect=WebPushException("x", response=mock.Mock(status_code=404))):
+        notify.send_push(fam.papa.account, "t", "/u")
+    assert not PushSubscription.objects.filter(pk=sub.pk).exists()
+
+
+def test_connection_error_swallowed_and_logged(fam, push_ready, caplog):
+    sub = subscribe(fam.papa)
+    with mock.patch("board.notify.webpush", side_effect=requests.ConnectionError("down")):
+        with caplog.at_level(logging.WARNING, logger="board.notify"):
+            notify.send_push(fam.papa.account, "t", "/u")
+    assert PushSubscription.objects.filter(pk=sub.pk).exists()
+    assert caplog.records
+
+
+def test_missing_key_file_swallowed(fam, push_ready, caplog):
+    subscribe(fam.papa)
+    with caplog.at_level(logging.WARNING, logger="board.notify"):
+        notify.send_push(fam.papa.account, "t", "/u")  # real webpush, no key file
+    assert caplog.records
+
+
+def test_no_contact_skips_sending_with_warning(fam, push_ready, settings, caplog):
+    settings.FRIDGE_PUSH_CONTACT = ""
+    subscribe(fam.papa)
+    subscribe(fam.papa, "https://push.example.invalid/2")
+    with mock.patch("board.notify.webpush") as wp:
+        with caplog.at_level(logging.WARNING, logger="board.notify"):
+            notify.send_push(fam.papa.account, "t", "/u")
+    assert wp.call_count == 0
+    assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
+
+
+def test_unread_count(fam):
+    note = make_note(fam.lea, fam.lea, fam.achats)
+    ev = event(note, EventKind.POSTED, fam.lea.account)
+    notify.on_event(ev)
+    assert notify.unread_count(fam.papa.account) == 1
+    Notification.objects.filter(recipient=fam.papa.account).update(read_at=NOW)
+    assert notify.unread_count(fam.papa.account) == 0
+    assert notify.unread_count(fam.lea.account) == 0
