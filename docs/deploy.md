@@ -30,8 +30,9 @@ suite inside the build (a failing test means no image), and publish it as a priv
 
 ## 4. Create the custom app
 
-In TrueNAS, Apps, Discover Apps, Custom App, Install via YAML. Paste the content of `compose.yaml` and set these
-variables (use the app's environment section, or replace the `${...}` values in the pasted text):
+In TrueNAS, Apps, Discover Apps, Custom App, Install via YAML. Paste the content of `compose.yaml` and replace each
+`${...}` placeholder in the pasted text with its value from the table ("Install via YAML" has no `.env` file, so
+the values go directly in the text):
 
 | Variable | Value |
 |---|---|
@@ -42,6 +43,7 @@ variables (use the app's environment section, or replace the `${...}` values in 
 | `FRIDGE_PUSH_CONTACT` | `<contact-email>` (the board adds `mailto:` itself) |
 
 No secret is in the file: on first start `web` creates the secret key and the push keys in the data folder.
+The image is built for linux/amd64 only, so the NAS must be x86-64.
 Start the app; both `web` and `ticker` should show as running.
 
 ## 5. Publish it on the internet with Funnel

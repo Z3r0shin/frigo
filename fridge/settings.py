@@ -21,6 +21,8 @@ else:
 
 FRIDGE_PUBLIC_HOST = os.environ.get("FRIDGE_PUBLIC_HOST", "")
 FRIDGE_PUSH_CONTACT = os.environ.get("FRIDGE_PUSH_CONTACT", "")
+if not DEBUG and not FRIDGE_PUBLIC_HOST:
+    raise ImproperlyConfigured("FRIDGE_PUBLIC_HOST is not set: production needs the public host name.")
 
 ALLOWED_HOSTS = ["localhost"] + ([FRIDGE_PUBLIC_HOST] if FRIDGE_PUBLIC_HOST else [])
 if FRIDGE_PUBLIC_HOST:
@@ -33,7 +35,6 @@ else:
     if DEBUG:
         OTP_WEBAUTHN_RP_ID = "localhost"
         OTP_WEBAUTHN_ALLOWED_ORIGINS = ["http://localhost:8000"]
-    # Production without FRIDGE_PUBLIC_HOST fails `manage.py check` on purpose.
 
 OTP_WEBAUTHN_RP_NAME = "Babillard familial"
 

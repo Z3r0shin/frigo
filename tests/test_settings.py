@@ -83,7 +83,7 @@ def test_init_secrets_creates_and_keeps(settings, tmp_path):
 
 @pytest.mark.parametrize("value", ["0", "false", "no", ""])
 def test_debug_flag_other_than_true_values_is_production(monkeypatch, tmp_path, value):
-    s = load_settings(monkeypatch, tmp_path, FRIDGE_DEBUG=value)
+    s = load_settings(monkeypatch, tmp_path, FRIDGE_DEBUG=value, FRIDGE_PUBLIC_HOST="fridge.example.ts.net")
     assert s.DEBUG is False
     assert s.SESSION_COOKIE_SECURE is True
 
