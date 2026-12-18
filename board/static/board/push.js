@@ -65,19 +65,25 @@
 
   function enable(registration) {
     button.disabled = true;
+    show("push-failed", false);
+    function fail() { show("push-failed", true); }
     Notification.requestPermission().then(function (permission) {
-      if (permission !== "granted") return;
+      if (permission !== "granted") { show("push-denied", permission === "denied"); return fail(); }
       return fetch("/push/cle/", { credentials: "same-origin" })
-        .then(function (r) { return r.json(); })
+        .then(function (r) { if (!r.ok) throw new Error("key"); return r.json(); })
         .then(function (data) {
           return registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toKey(data.key) });
         })
         .then(function (subscription) {
           var json = subscription.toJSON();
           return postJson("/push/abonner/", { endpoint: json.endpoint, keys: json.keys })
-            .then(function (r) { if (r.ok) { fillEndpoint(subscription); showState(subscription, true); } });
+            .then(function (r) {
+              if (!r.ok) return fail();
+              fillEndpoint(subscription);
+              showState(subscription, true);
+            });
         });
-    }).catch(function () {}).then(function () { button.disabled = false; });
+    }).catch(fail).then(function () { button.disabled = false; });
   }
 
   navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(function () {

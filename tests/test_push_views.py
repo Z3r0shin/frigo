@@ -21,7 +21,7 @@ def post_json(client, url, data, **extra):
     return client.post(url, json.dumps(data), content_type="application/json", **extra)
 
 
-def sub(endpoint="https://push.example/abc"):
+def sub(endpoint="https://fcm.googleapis.com/abc"):
     return {"endpoint": endpoint, "keys": {"p256dh": "P256", "auth": "AUTH"}}
 
 
@@ -30,7 +30,7 @@ def test_subscribe_creates_row(fam, client):
     response = post_json(client, "/push/abonner/", sub())
     assert response.status_code == 200
     row = PushSubscription.objects.get()
-    assert (row.account, row.endpoint, row.p256dh, row.auth) == (fam.lea.account, "https://push.example/abc", "P256", "AUTH")
+    assert (row.account, row.endpoint, row.p256dh, row.auth) == (fam.lea.account, "https://fcm.googleapis.com/abc", "P256", "AUTH")
 
 
 def test_subscribe_same_account_twice_keeps_one_row(fam, client):
@@ -56,7 +56,7 @@ def test_subscribe_anonymous_redirects_to_login(client):
     assert not PushSubscription.objects.exists()
 
 
-@pytest.mark.parametrize("body", [{}, {"endpoint": "x"}, {"endpoint": "x", "keys": {}}, {"endpoint": 5, "keys": {"p256dh": "a", "auth": "b"}}])
+@pytest.mark.parametrize("body", [{}, {"endpoint": "https://fcm.googleapis.com/x"}, {"endpoint": "https://fcm.googleapis.com/x", "keys": {}}, {"endpoint": 5, "keys": {"p256dh": "a", "auth": "b"}}])
 def test_subscribe_rejects_bad_body(fam, client, body):
     client.force_login(fam.lea.account)
     assert post_json(client, "/push/abonner/", body).status_code == 400
@@ -80,19 +80,19 @@ def test_subscribe_enforces_csrf():
 
 
 def test_verify_reports_mine_and_removes_foreign(fam, client):
-    PushSubscription.objects.create(account=fam.lea.account, endpoint="e1", p256dh="a", auth="b")
-    PushSubscription.objects.create(account=fam.zoe.account, endpoint="e2", p256dh="a", auth="b")
+    PushSubscription.objects.create(account=fam.lea.account, endpoint="https://fcm.googleapis.com/e1", p256dh="a", auth="b")
+    PushSubscription.objects.create(account=fam.zoe.account, endpoint="https://fcm.googleapis.com/e2", p256dh="a", auth="b")
     client.force_login(fam.lea.account)
-    assert post_json(client, "/push/verifier/", {"endpoint": "e1"}).json() == {"mine": True}
-    assert post_json(client, "/push/verifier/", {"endpoint": "e2"}).json() == {"mine": False}
-    assert post_json(client, "/push/verifier/", {"endpoint": "unknown"}).json() == {"mine": False}
-    assert set(PushSubscription.objects.values_list("endpoint", flat=True)) == {"e1"}
+    assert post_json(client, "/push/verifier/", {"endpoint": "https://fcm.googleapis.com/e1"}).json() == {"mine": True}
+    assert post_json(client, "/push/verifier/", {"endpoint": "https://fcm.googleapis.com/e2"}).json() == {"mine": False}
+    assert post_json(client, "/push/verifier/", {"endpoint": "https://fcm.googleapis.com/unknown"}).json() == {"mine": False}
+    assert set(PushSubscription.objects.values_list("endpoint", flat=True)) == {"https://fcm.googleapis.com/e1"}
 
 
 def test_verify_creates_nothing_and_needs_login(fam, client):
-    assert post_json(client, "/push/verifier/", {"endpoint": "e1"}).status_code == 302
+    assert post_json(client, "/push/verifier/", {"endpoint": "https://fcm.googleapis.com/e1"}).status_code == 302
     client.force_login(fam.lea.account)
-    post_json(client, "/push/verifier/", {"endpoint": "e1"})
+    post_json(client, "/push/verifier/", {"endpoint": "https://fcm.googleapis.com/e1"})
     assert not PushSubscription.objects.exists()
     assert post_json(client, "/push/verifier/", {}).status_code == 400
 
@@ -148,6 +148,7 @@ def test_account_page_has_button_and_iphone_hint(fam, client):
     assert "Sur iPhone, ajoutez d'abord le babillard à l'écran d'accueil." in body
     assert "Ce navigateur ne permet pas les notifications" in body
     assert "Notifications activées sur cet appareil" in body
+    assert "Impossible d'activer les notifications." in body
 
 
 def test_icons_are_valid_pngs():
@@ -164,3 +165,56 @@ def test_icons_are_valid_pngs():
                 idat += data[pos + 8:pos + 8 + length]
             pos += 12 + length
         assert len(zlib.decompress(idat)) == size * (size * 3 + 1)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "http://fcm.googleapis.com/x",
+        "https://192.168.1.5/x",
+        "https://evil.example/x",
+        "https://fcm.googleapis.com.evil.example/x",
+        "https:///x",
+        "https://fcm.googleapis.com/" + "a" * 10000,
+    ],
+)
+def test_subscribe_and_verify_reject_bad_endpoints(fam, client, endpoint):
+    client.force_login(fam.lea.account)
+    body = {"endpoint": endpoint, "keys": {"p256dh": "a", "auth": "b"}}
+    response = post_json(client, "/push/abonner/", body)
+    assert response.status_code == 400
+    assert response.json()["error"]
+    assert post_json(client, "/push/verifier/", {"endpoint": endpoint}).status_code == 400
+    assert not PushSubscription.objects.exists()
+
+
+@pytest.mark.parametrize("field", ["p256dh", "auth"])
+def test_subscribe_rejects_long_key(fam, client, field):
+    client.force_login(fam.lea.account)
+    keys = {"p256dh": "a", "auth": "b"}
+    keys[field] = "k" * 300
+    assert post_json(client, "/push/abonner/", {"endpoint": "https://fcm.googleapis.com/x", "keys": keys}).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://fcm.googleapis.com/fcm/send/abc",
+        "https://updates.push.services.mozilla.com/wpush/v2/abc",
+        "https://web.push.apple.com/abc",
+        "https://wns2-par02p.notify.windows.com/w/?token=abc",
+    ],
+)
+def test_subscribe_accepts_known_push_hosts(fam, client, endpoint):
+    client.force_login(fam.lea.account)
+    body = {"endpoint": endpoint, "keys": {"p256dh": "a", "auth": "b"}}
+    assert post_json(client, "/push/abonner/", body).status_code == 200
+
+
+def test_key_missing_file_gives_503(fam, client, settings, tmp_path, caplog):
+    settings.DATA_DIR = tmp_path
+    client.force_login(fam.lea.account)
+    response = client.get("/push/cle/")
+    assert response.status_code == 503
+    assert response.json()["error"]
+    assert any(r.levelname == "WARNING" for r in caplog.records)

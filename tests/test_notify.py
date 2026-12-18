@@ -37,7 +37,7 @@ def users(*members):
     return {m.account for m in members}
 
 
-def subscribe(member, endpoint="https://push.example.invalid/1"):
+def subscribe(member, endpoint="https://fcm.googleapis.com/1"):
     return PushSubscription.objects.create(account=member.account, endpoint=endpoint, p256dh="k", auth="a")
 
 
@@ -174,13 +174,13 @@ def test_on_event_creates_notifications_and_pushes_after_commit(
     assert kwargs["vapid_claims"] == {"sub": "mailto:famille@example.invalid"}
     assert kwargs["ttl"] == 86400
     assert kwargs["subscription_info"] == {
-        "endpoint": "https://push.example.invalid/1", "keys": {"p256dh": "k", "auth": "a"},
+        "endpoint": "https://fcm.googleapis.com/1", "keys": {"p256dh": "k", "auth": "a"},
     }
 
 
 def test_push_payload_has_no_note_text(fam, push_ready, django_capture_on_commit_callbacks):
     subscribe(fam.papa)
-    subscribe(fam.lea, "https://push.example.invalid/2")
+    subscribe(fam.lea, "https://fcm.googleapis.com/2")
     with mock.patch("board.notify.webpush") as wp:
         with django_capture_on_commit_callbacks(execute=True):
             n = post_note(fam.lea.account, kid=fam.lea, text=SECRET, category=fam.achats,
@@ -205,8 +205,8 @@ def test_action_pushes_only_after_commit(fam, push_ready, django_capture_on_comm
 
 
 def test_gone_subscription_deleted(fam, push_ready, django_capture_on_commit_callbacks, caplog):
-    sub_gone = subscribe(fam.papa, "https://push.example.invalid/gone")
-    sub_500 = subscribe(fam.maman, "https://push.example.invalid/500")
+    sub_gone = subscribe(fam.papa, "https://fcm.googleapis.com/gone")
+    sub_500 = subscribe(fam.maman, "https://fcm.googleapis.com/500")
     note = make_note(fam.lea, fam.lea, fam.achats)
     ev = event(note, EventKind.POSTED, fam.lea.account)
 
@@ -252,7 +252,7 @@ def test_missing_key_file_swallowed(fam, push_ready, caplog):
 def test_no_contact_skips_sending_with_warning(fam, push_ready, settings, caplog):
     settings.FRIDGE_PUSH_CONTACT = ""
     subscribe(fam.papa)
-    subscribe(fam.papa, "https://push.example.invalid/2")
+    subscribe(fam.papa, "https://fcm.googleapis.com/2")
     with mock.patch("board.notify.webpush") as wp:
         with caplog.at_level(logging.WARNING, logger="board.notify"):
             notify.send_push(fam.papa.account, "t", "/u")
@@ -268,3 +268,24 @@ def test_unread_count(fam):
     Notification.objects.filter(recipient=fam.papa.account).update(read_at=NOW)
     assert notify.unread_count(fam.papa.account) == 0
     assert notify.unread_count(fam.lea.account) == 0
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    ["http://fcm.googleapis.com/1", "https://192.168.1.5/x", "https://evil.example/x", "https:///x", "https://fcm.googleapis.com.evil.example/x"],
+)
+def test_send_push_skips_bad_stored_endpoint(fam, push_ready, caplog, endpoint):
+    subscribe(fam.papa, endpoint)
+    with mock.patch("board.notify.webpush") as wp:
+        with caplog.at_level(logging.WARNING, logger="board.notify"):
+            notify.send_push(fam.papa.account, "t", "/u")
+    assert wp.call_count == 0
+    assert any("endpoint" in r.getMessage() for r in caplog.records)
+
+
+def test_send_push_still_sends_to_good_endpoint_beside_bad(fam, push_ready):
+    subscribe(fam.papa, "http://internal.lan/x")
+    subscribe(fam.papa, "https://web.push.apple.com/abc")
+    with mock.patch("board.notify.webpush") as wp:
+        notify.send_push(fam.papa.account, "t", "/u")
+    assert wp.call_count == 1

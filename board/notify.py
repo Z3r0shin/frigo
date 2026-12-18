@@ -1,6 +1,7 @@
 """Who hears about an event: Notification rows (the bell) and web pushes (the phone)."""
 import json
 import logging
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.db import transaction
@@ -9,6 +10,26 @@ from pywebpush import WebPushException, webpush
 from .models import EventKind, Notification, Role, Status, member_of
 
 logger = logging.getLogger(__name__)
+
+
+PUSH_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com")
+PUSH_HOST_SUFFIXES = (".push.apple.com", ".notify.windows.com")
+MAX_ENDPOINT = 2048
+MAX_KEY = 255
+
+
+def valid_endpoint(endpoint):
+    """True for an https URL on a known push service host; the server only ever posts to these (no SSRF)."""
+    if not isinstance(endpoint, str) or not endpoint or len(endpoint) > MAX_ENDPOINT:
+        return False
+    try:
+        parts = urlsplit(endpoint)
+        host = parts.hostname
+    except ValueError:
+        return False
+    if parts.scheme != "https" or not host:
+        return False
+    return host in PUSH_HOSTS or host.endswith(PUSH_HOST_SUFFIXES)
 
 
 def _parents():
@@ -101,6 +122,9 @@ def _send_push(user, title, url):
     key = str(settings.DATA_DIR / "vapid_private.pem")
     data = json.dumps({"title": title, "url": url})
     for sub in list(user.push_subscriptions.all()):
+        if not valid_endpoint(sub.endpoint):
+            logger.warning("Push skipped: subscription %s has a disallowed endpoint.", sub.pk)
+            continue
         try:
             webpush(
                 subscription_info={"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}},
