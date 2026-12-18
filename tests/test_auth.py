@@ -171,6 +171,24 @@ def test_anonymous_cannot_register_passkey(client, family):
     assert client.get(reverse("otp_webauthn:js-i18n-catalog")).status_code == 200
 
 
+def test_unnamed_passkey_is_listed_by_its_date(client, family):
+    # The passkey library saves a new device without a name.
+    unnamed = make_passkey(family.lea.account, 3)
+    WebAuthnCredential.objects.filter(pk=unnamed.pk).update(name="")
+    sign_in(client, "léa")
+    page = client.get(reverse("account")).content.decode()
+    assert "Appareil ajouté le " in page and "Retirer" in page
+    assert "dernière connexion" not in page
+
+
+def test_account_page_reloads_after_a_passkey_is_added():
+    from pathlib import Path
+
+    script = (Path(__file__).resolve().parent.parent / "board" / "static" / "board" / "push.js").read_text("utf-8")
+    assert 'addEventListener("otp_webauthn.register_complete"' in script
+    assert "window.location.reload()" in script
+
+
 def test_remove_own_passkey_only(client, family):
     mine = make_passkey(family.lea.account, 1)
     hers = make_passkey(family.zoe.account, 2)

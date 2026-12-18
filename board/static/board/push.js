@@ -23,6 +23,9 @@
     return out;
   }
 
+  // The passkey library names no device and does not redraw the list: reload once a device is added.
+  document.addEventListener("otp_webauthn.register_complete", function () { window.location.reload(); });
+
   if (badge) {
     setInterval(function () {
       fetch("/cloche/compte/", { credentials: "same-origin", headers: { Accept: "application/json" } })

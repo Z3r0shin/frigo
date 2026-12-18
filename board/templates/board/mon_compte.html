@@ -1,5 +1,5 @@
 {% extends "board/base.html" %}
-{% load otp_webauthn %}
+{% load otp_webauthn qc %}
 {% block title %}Mon compte{% endblock %}
 {% block content %}
 <h1>Mon compte</h1>
@@ -20,7 +20,8 @@
   <ul>
     {% for passkey in passkeys %}
     <li>
-      {{ passkey.name }}
+      {% if passkey.name %}{{ passkey.name }}{% else %}Appareil ajouté le {{ passkey.created_at|qc_datetime }}{% endif %}
+      {% if passkey.last_used_at %}· dernière connexion le {{ passkey.last_used_at|qc_datetime }}{% endif %}
       <form method="post" action="{% url 'remove-passkey' passkey.pk %}">
         {% csrf_token %}
         <button type="submit">Retirer</button>
