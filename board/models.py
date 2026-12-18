@@ -32,11 +32,20 @@ class EventKind(models.TextChoices):
 class Member(models.Model):
     """A person on the board. The youngest kid may have no account."""
 
-    name = models.CharField(max_length=60)
-    role = models.CharField(max_length=10, choices=Role.choices)
+    name = models.CharField("nom", max_length=60)
+    role = models.CharField("rôle", max_length=10, choices=Role.choices)
     account = models.OneToOneField(
-        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="member"
+        settings.AUTH_USER_MODEL,
+        verbose_name="compte",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="member",
     )
+
+    class Meta:
+        verbose_name = "membre"
+        verbose_name_plural = "membres"
 
     def __str__(self):
         return self.name
@@ -62,13 +71,14 @@ def member_of(user):
 
 
 class Category(models.Model):
-    name = models.CharField(max_length=60)
-    order = models.PositiveIntegerField(default=0)
-    active = models.BooleanField(default=True)
+    name = models.CharField("nom", max_length=60)
+    order = models.PositiveIntegerField("ordre", default=0)
+    active = models.BooleanField("active", default=True)
 
     class Meta:
         ordering = ["order", "name"]
-        verbose_name_plural = "categories"
+        verbose_name = "catégorie"
+        verbose_name_plural = "catégories"
 
     def __str__(self):
         return self.name
@@ -135,11 +145,14 @@ class PushSubscription(models.Model):
 
 
 class BoardSettings(models.Model):
-    recent_days = models.PositiveIntegerField(default=7, validators=[MinValueValidator(1)])
-    warning_hour = models.PositiveSmallIntegerField(default=19, validators=[MaxValueValidator(23)])
+    recent_days = models.PositiveIntegerField("jours des notes récentes", default=7, validators=[MinValueValidator(1)])
+    warning_hour = models.PositiveSmallIntegerField(
+        "heure du rappel du soir", default=19, validators=[MaxValueValidator(23)]
+    )
 
     class Meta:
-        verbose_name_plural = "board settings"
+        verbose_name = "réglages du babillard"
+        verbose_name_plural = "réglages du babillard"
 
     @classmethod
     def get(cls):

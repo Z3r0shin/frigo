@@ -1,0 +1,199 @@
+from datetime import timedelta
+from functools import wraps
+
+from axes.models import AccessAttempt
+from axes.utils import reset as axes_reset
+from django import forms
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods, require_POST
+from rest_framework.authtoken.models import Token
+
+from board.actions import NotAllowed
+from board.models import BoardSettings, Category, Member, member_of
+
+from .pages import forbidden
+
+MESSAGES = {
+    "required": "Ce champ est obligatoire.",
+    "invalid": "Valeur invalide.",
+    "max_length": "Ce texte est trop long (60 caractères au plus).",
+}
+
+
+def parents_only(view):
+    """Only a parent member gets in. Kids and accounts with no member get the French 403 page."""
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        member = member_of(request.user)
+        if member is None or not member.is_parent:
+            return forbidden(request, NotAllowed("Cette page est réservée aux parents."))
+        return view(request, *args, **kwargs)
+
+    return wrapper
+
+
+class SettingsForm(forms.Form):
+    recent_days = forms.IntegerField(
+        label="Jours pendant lesquels une note modifiée reste dans « Récemment modifiés »",
+        min_value=1,
+        error_messages={**MESSAGES, "min_value": "Le nombre de jours doit être de 1 ou plus."},
+    )
+    warning_hour = forms.IntegerField(
+        label="Heure du rappel du soir (0 à 23)",
+        min_value=0,
+        max_value=23,
+        error_messages={
+            **MESSAGES,
+            "min_value": "L'heure doit être entre 0 et 23.",
+            "max_value": "L'heure doit être entre 0 et 23.",
+        },
+    )
+
+
+class CategoryForm(forms.Form):
+    name = forms.CharField(label="Nom", max_length=60, error_messages=MESSAGES)
+    order = forms.IntegerField(label="Ordre", min_value=0, required=False, error_messages=MESSAGES)
+
+    def __init__(self, *args, category=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.category = category
+
+    def clean_name(self):
+        name = self.cleaned_data["name"].strip()
+        if not name:
+            raise forms.ValidationError(MESSAGES["required"])
+        taken = Category.objects.filter(name__iexact=name)
+        if self.category is not None:
+            taken = taken.exclude(pk=self.category.pk)
+        if taken.exists():
+            raise forms.ValidationError("Une catégorie de ce nom existe déjà.")
+        return name
+
+
+def locked_usernames():
+    """Usernames locked out right now: enough failures, still inside the cool-off."""
+    since = timezone.now() - settings.AXES_COOLOFF_TIME
+    attempts = AccessAttempt.objects.filter(
+        failures_since_start__gte=settings.AXES_FAILURE_LIMIT, attempt_time__gte=since
+    )
+    return sorted({a.username for a in attempts if a.username})
+
+
+def _page(request, *, settings_form=None, add_form=None, bad_category=None, new_token=None):
+    members = Member.objects.filter(account__isnull=False).select_related("account").order_by("name")
+    tokens = {t.user_id for t in Token.objects.all()}
+    categories = []
+    for category in Category.objects.all():
+        if bad_category is not None and bad_category[0].pk == category.pk:
+            category.form = bad_category[1]
+        else:
+            category.form = CategoryForm(initial={"name": category.name, "order": category.order}, category=category)
+        categories.append(category)
+    current = BoardSettings.get()
+    ctx = {
+        "settings_form": settings_form
+        or SettingsForm(initial={"recent_days": current.recent_days, "warning_hour": current.warning_hour}),
+        "add_form": add_form or CategoryForm(),
+        "categories": categories,
+        "members": [(m, m.account_id in tokens) for m in members],
+        "locked": locked_usernames(),
+        "new_token": new_token,
+    }
+    return render(request, "board/reglages.html", ctx)
+
+
+@parents_only
+@require_http_methods(["GET", "POST"])
+def reglages(request):
+    if request.method == "POST":
+        form = SettingsForm(request.POST)
+        if not form.is_valid():
+            return _page(request, settings_form=form)
+        current = BoardSettings.get()
+        current.recent_days = form.cleaned_data["recent_days"]
+        current.warning_hour = form.cleaned_data["warning_hour"]
+        current.save()
+        messages.success(request, "Réglages enregistrés.")
+        return redirect("reglages")
+    return _page(request)
+
+
+@parents_only
+@require_POST
+def category_add(request):
+    form = CategoryForm(request.POST)
+    if not form.is_valid():
+        return _page(request, add_form=form)
+    top = Category.objects.order_by("-order").values_list("order", flat=True).first()
+    Category.objects.create(name=form.cleaned_data["name"], order=(top or 0) + 1)
+    messages.success(request, "Catégorie ajoutée.")
+    return redirect("reglages")
+
+
+@parents_only
+@require_POST
+def category_edit(request, pk):
+    category = get_object_or_404(Category, pk=pk)
+    form = CategoryForm(request.POST, category=category)
+    if not form.is_valid():
+        return _page(request, bad_category=(category, form))
+    category.name = form.cleaned_data["name"]
+    if form.cleaned_data["order"] is not None:
+        category.order = form.cleaned_data["order"]
+    category.save()
+    messages.success(request, "Catégorie enregistrée.")
+    return redirect("reglages")
+
+
+@parents_only
+@require_POST
+def category_active(request, pk):
+    category = get_object_or_404(Category, pk=pk)
+    category.active = bool(request.POST.get("active"))
+    category.save(update_fields=["active"])
+    messages.success(request, "Catégorie réactivée." if category.active else "Catégorie retirée de la liste.")
+    return redirect("reglages")
+
+
+def _token_account(pk):
+    member = Member.objects.filter(account_id=pk).select_related("account").first()
+    if member is None:
+        raise Http404
+    return member.account
+
+
+@parents_only
+@require_POST
+def token_create(request, pk):
+    """Replace the account's token. The key is shown on this response only."""
+    account = _token_account(pk)
+    Token.objects.filter(user=account).delete()
+    token = Token.objects.create(user=account)
+    response = _page(request, new_token={"name": account.member.name, "key": token.key})
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@parents_only
+@require_POST
+def token_revoke(request, pk):
+    account = _token_account(pk)
+    Token.objects.filter(user=account).delete()
+    messages.success(request, "Jeton révoqué.")
+    return redirect("reglages")
+
+
+@parents_only
+@require_POST
+def unlock(request):
+    username = request.POST.get("username", "")
+    if username in locked_usernames():
+        axes_reset(username=username)
+        messages.success(request, f"Compte « {username} » débloqué.")
+    return redirect("reglages")

@@ -11,3 +11,12 @@ from .pages import (  # noqa: F401
     note_withdraw,
 )
 from .push import manifest, service_worker  # noqa: F401
+from .settings import (  # noqa: F401
+    category_active,
+    category_add,
+    category_edit,
+    reglages,
+    token_create,
+    token_revoke,
+    unlock,
+)

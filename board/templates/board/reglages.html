@@ -1,0 +1,96 @@
+{% extends "board/base.html" %}
+{% block title %}Réglages{% endblock %}
+{% block content %}
+<h1>Réglages</h1>
+<p><a href="/admin/">Comptes, mots de passe et membres (administration)</a></p>
+
+{% if new_token %}
+<section class="token-once">
+  <h2>Nouveau jeton pour {{ new_token.name }}</h2>
+  <p>Copiez-le maintenant : il ne sera plus jamais affiché.</p>
+  <p><code>{{ new_token.key }}</code></p>
+</section>
+{% endif %}
+
+<section>
+  <h2>Réglages du babillard</h2>
+  <form method="post" action="{% url 'reglages' %}">
+    {% csrf_token %}
+    {{ settings_form.as_p }}
+    <button type="submit">Enregistrer</button>
+  </form>
+</section>
+
+<section>
+  <h2>Catégories</h2>
+  <p>Une catégorie n'est jamais supprimée : on la retire de la liste et les anciennes notes gardent son nom.</p>
+  <ul>
+    {% for category in categories %}
+    <li>
+      <form method="post" action="{% url 'category-edit' category.pk %}">
+        {% csrf_token %}
+        {{ category.form.as_p }}
+        <button type="submit">Enregistrer</button>
+      </form>
+      <form method="post" action="{% url 'category-active' category.pk %}">
+        {% csrf_token %}
+        {% if category.active %}
+        <button type="submit">Retirer de la liste</button>
+        {% else %}
+        <input type="hidden" name="active" value="1">
+        <button type="submit">Réactiver</button> (retirée)
+        {% endif %}
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  <h3>Ajouter une catégorie</h3>
+  <form method="post" action="{% url 'category-add' %}">
+    {% csrf_token %}
+    {{ add_form.name.label_tag }} {{ add_form.name }} {{ add_form.name.errors }}
+    <button type="submit">Ajouter</button>
+  </form>
+</section>
+
+<section>
+  <h2>Jetons d'accès</h2>
+  <ul>
+    {% for member, has_token in members %}
+    <li>
+      {{ member.name }} ({{ member.account.username }}) :
+      {% if has_token %}jeton actif{% else %}aucun jeton{% endif %}
+      <form method="post" action="{% url 'token-create' member.account_id %}">
+        {% csrf_token %}
+        <button type="submit">Créer un jeton</button>
+      </form>
+      {% if has_token %}
+      <form method="post" action="{% url 'token-revoke' member.account_id %}">
+        {% csrf_token %}
+        <button type="submit">Révoquer</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section>
+  <h2>Comptes verrouillés</h2>
+  {% if locked %}
+  <ul>
+    {% for username in locked %}
+    <li>
+      {{ username }}
+      <form method="post" action="{% url 'unlock' %}">
+        {% csrf_token %}
+        <input type="hidden" name="username" value="{{ username }}">
+        <button type="submit">Débloquer</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Aucun compte verrouillé.</p>
+  {% endif %}
+</section>
+{% endblock %}
