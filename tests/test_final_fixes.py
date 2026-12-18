@@ -15,6 +15,13 @@ from tests.factories import make_family, make_note
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def skip_unless_repo_file(name):
+    """Skip a repository-file test when the file is absent (the image's test stage copies only the app and tests)."""
+    return pytest.mark.skipif(
+        not (ROOT / name).is_file(), reason="repository file not present (image test stage)"
+    )
+
+
 def test_logging_config_reaches_console(settings, capsys):
     config = settings.LOGGING
     assert config["root"]["level"] == "INFO"
@@ -71,6 +78,7 @@ def test_secret_sibling_name_is_random_not_pid(tmp_path):
     assert str(os.getpid()) not in seen[0]
 
 
+@skip_unless_repo_file("entrypoint.sh")
 def test_entrypoint_umask_and_control_socket():
     text = (ROOT / "entrypoint.sh").read_text(encoding="utf-8")
     lines = text.splitlines()
@@ -78,6 +86,7 @@ def test_entrypoint_umask_and_control_socket():
     assert "--no-control-socket" in text
 
 
+@skip_unless_repo_file("Dockerfile")
 def test_dockerfile_has_no_floating_syntax_line():
     assert "syntax=" not in (ROOT / "Dockerfile").read_text(encoding="utf-8")
 
