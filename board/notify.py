@@ -1,7 +1,10 @@
 """Who hears about an event: Notification rows (the bell) and web pushes (the phone)."""
 import json
 import logging
+import re
 from urllib.parse import urlsplit
+
+from urllib3.util import parse_url
 
 from django.conf import settings
 from django.db import transaction
@@ -15,6 +18,7 @@ logger = logging.getLogger(__name__)
 PUSH_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com")
 PUSH_HOST_SUFFIXES = (".push.apple.com", ".notify.windows.com")
 MAX_ENDPOINT = 2048
+HOST_PATTERN = re.compile(r"^[a-z0-9.-]+$")
 MAX_KEY = 255
 
 
@@ -22,12 +26,19 @@ def valid_endpoint(endpoint):
     """True for an https URL on a known push service host; the server only ever posts to these (no SSRF)."""
     if not isinstance(endpoint, str) or not endpoint or len(endpoint) > MAX_ENDPOINT:
         return False
+    if "\\" in endpoint or "@" in endpoint:
+        return False
     try:
         parts = urlsplit(endpoint)
         host = parts.hostname
+        if parts.username is not None or parts.password is not None or parts.port is not None:
+            return False
+        # requests/urllib3 is what really connects: it must read the same host as urlsplit does.
+        if (parse_url(endpoint).host or "").lower() != host:
+            return False
     except ValueError:
         return False
-    if parts.scheme != "https" or not host:
+    if parts.scheme != "https" or not host or not HOST_PATTERN.match(host):
         return False
     return host in PUSH_HOSTS or host.endswith(PUSH_HOST_SUFFIXES)
 
@@ -132,6 +143,7 @@ def _send_push(user, title, url):
                 vapid_private_key=key,
                 vapid_claims=dict(claims),
                 ttl=86400,
+                timeout=10,
             )
         except WebPushException as exc:
             if getattr(exc.response, "status_code", None) in (404, 410):

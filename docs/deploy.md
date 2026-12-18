@@ -42,7 +42,7 @@ the values go directly in the text):
 | `FRIDGE_PUBLIC_HOST` | `<funnel-host>` (name only, no `https://`, no port) |
 | `FRIDGE_PUSH_CONTACT` | `<contact-email>` (the board adds `mailto:` itself) |
 
-No secret is in the file: on first start `web` creates the secret key and the push keys in the data folder.
+No secret is in the file: on first start whichever of `web` or `ticker` starts first creates the secret key and the push keys in the data folder.
 The image is built for linux/amd64 only, so the NAS must be x86-64.
 Start the app; both `web` and `ticker` should show as running.
 

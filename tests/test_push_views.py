@@ -176,6 +176,11 @@ def test_icons_are_valid_pngs():
         "https://fcm.googleapis.com.evil.example/x",
         "https:///x",
         "https://fcm.googleapis.com/" + "a" * 10000,
+        "https://10.0.0.1\\@fcm.googleapis.com/x",
+        "https://evil.example\\.notify.windows.com/x",
+        "https://evil.example:8443\\@web.push.apple.com/",
+        "https://user:pw@fcm.googleapis.com/x",
+        "https://fcm.googleapis.com:443/x",
     ],
 )
 def test_subscribe_and_verify_reject_bad_endpoints(fam, client, endpoint):

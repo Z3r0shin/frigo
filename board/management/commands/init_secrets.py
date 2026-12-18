@@ -1,5 +1,6 @@
 import base64
 import os
+import secrets
 
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from django.conf import settings
@@ -17,7 +18,7 @@ def publish_secret(path, data):
     """
     if isinstance(data, str):
         data = data.encode()
-    sibling = path.with_name(f".{path.name}.{os.getpid()}.part")
+    sibling = path.with_name(f".{path.name}.{secrets.token_hex(8)}.part")
     fd = os.open(sibling, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
         with os.fdopen(fd, "wb") as handle:

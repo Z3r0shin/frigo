@@ -1,6 +1,10 @@
 from django.contrib import admin
+from django.contrib.auth import get_user_model
+from django.contrib.auth.admin import UserAdmin
 
 from .models import BoardSettings, Category, Member
+
+User = get_user_model()
 
 
 @admin.register(Member)
@@ -27,3 +31,14 @@ class BoardSettingsAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+class NoDeleteUserAdmin(UserAdmin):
+    """Accounts are never deleted; an account is switched off instead."""
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+admin.site.unregister(User)
+admin.site.register(User, NoDeleteUserAdmin)

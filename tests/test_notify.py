@@ -289,3 +289,41 @@ def test_send_push_still_sends_to_good_endpoint_beside_bad(fam, push_ready):
     with mock.patch("board.notify.webpush") as wp:
         notify.send_push(fam.papa.account, "t", "/u")
     assert wp.call_count == 1
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://10.0.0.1\\@fcm.googleapis.com/x",
+        "https://evil.example\\.notify.windows.com/x",
+        "https://evil.example:8443\\@web.push.apple.com/",
+        "https://user:pw@fcm.googleapis.com/x",
+        "https://fcm.googleapis.com:443/x",
+        "https://fcm.googleapis.com:bad/x",
+        "https://fcm.googleapis.com@evil.example/x",
+        "http://fcm.googleapis.com/x",
+        "https://evil.example/x",
+    ],
+)
+def test_valid_endpoint_rejects_bypasses(endpoint):
+    assert notify.valid_endpoint(endpoint) is False
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://fcm.googleapis.com/fcm/send/abc",
+        "https://updates.push.services.mozilla.com/wpush/v2/abc",
+        "https://web.push.apple.com/abc",
+        "https://wns2-par02p.notify.windows.com/w/?token=abc",
+    ],
+)
+def test_valid_endpoint_accepts_push_hosts(endpoint):
+    assert notify.valid_endpoint(endpoint) is True
+
+
+def test_webpush_gets_a_timeout(fam, push_ready):
+    subscribe(fam.papa)
+    with mock.patch("board.notify.webpush") as wp:
+        notify.send_push(fam.papa.account, "t", "/u")
+    assert wp.call_args.kwargs["timeout"] == 10
