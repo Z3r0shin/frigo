@@ -21,6 +21,7 @@ urlpatterns = [
     path("reglages/jetons/<int:pk>/creer/", views.token_create, name="token-create"),
     path("reglages/jetons/<int:pk>/revoquer/", views.token_revoke, name="token-revoke"),
     path("reglages/debloquer/", views.unlock, name="unlock"),
+    path("api/v1/", include("board.api.urls")),
     path("admin/", admin.site.urls),
     path("connexion/", views.FamilyLoginView.as_view(), name="login"),
     path("deconnexion/", views.FamilyLogoutView.as_view(), name="logout"),

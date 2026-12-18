@@ -9,9 +9,6 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
-from rest_framework.decorators import api_view
-from rest_framework.response import Response
-from rest_framework.test import APIRequestFactory
 
 from board.models import BoardSettings, Category, Member
 from tests.factories import PASSWORD, make_family, make_note
@@ -182,16 +179,8 @@ def test_warning_hour_25_message(parent):
     assert "L'heure doit être entre 0 et 23." in html
 
 
-def _api_view():
-    @api_view(["GET"])
-    def ping(request):
-        return Response({"who": request.user.username})
-    return ping
-
-
 def _call(token_key):
-    request = APIRequestFactory().get("/ping/", HTTP_AUTHORIZATION=f"Token {token_key}")
-    return _api_view()(request)
+    return Client().get("/api/v1/notifications/compte/", HTTP_AUTHORIZATION=f"Token {token_key}")
 
 
 def test_token_created_shown_once_then_revoked(family, parent):

@@ -41,13 +41,23 @@ def service_worker(request):
     return response
 
 
-@require_GET
-def push_key(request):
+UNAVAILABLE = "Les notifications ne sont pas disponibles pour le moment."
+
+
+def public_key():
+    """The VAPID public key, or None when the file cannot be read (the page and the API answer 503)."""
     try:
-        key = (Path(settings.DATA_DIR) / "vapid_public.txt").read_text().strip()
+        return (Path(settings.DATA_DIR) / "vapid_public.txt").read_text().strip()
     except OSError as exc:
         logger.warning("vapid_public.txt unreadable: %s", exc)
-        return JsonResponse({"error": "Les notifications ne sont pas disponibles pour le moment."}, status=503)
+        return None
+
+
+@require_GET
+def push_key(request):
+    key = public_key()
+    if key is None:
+        return JsonResponse({"error": UNAVAILABLE}, status=503)
     return JsonResponse({"key": key})
 
 
@@ -63,17 +73,24 @@ def _text(value):
     return value if isinstance(value, str) and value else None
 
 
+def store_subscription(user, data):
+    """Save this device's subscription for the account. False when the body is not a valid subscription."""
+    keys = data.get("keys") if isinstance(data, dict) else None
+    keys = keys if isinstance(keys, dict) else {}
+    endpoint = data.get("endpoint") if isinstance(data, dict) else None
+    p256dh, auth = _text(keys.get("p256dh")), _text(keys.get("auth"))
+    if not (valid_endpoint(endpoint) and p256dh and auth and len(p256dh) <= MAX_KEY and len(auth) <= MAX_KEY):
+        return False
+    PushSubscription.objects.update_or_create(
+        endpoint=endpoint, defaults={"account": user, "p256dh": p256dh, "auth": auth}
+    )
+    return True
+
+
 @require_POST
 def subscribe(request):
-    data = _body(request)
-    keys = data.get("keys") if data else None
-    keys = keys if isinstance(keys, dict) else {}
-    endpoint, p256dh, auth = (data and data.get("endpoint"), _text(keys.get("p256dh")), _text(keys.get("auth")))
-    if not (valid_endpoint(endpoint) and p256dh and auth and len(p256dh) <= MAX_KEY and len(auth) <= MAX_KEY):
+    if not store_subscription(request.user, _body(request)):
         return JsonResponse(INVALID, status=400)
-    PushSubscription.objects.update_or_create(
-        endpoint=endpoint, defaults={"account": request.user, "p256dh": p256dh, "auth": auth}
-    )
     return JsonResponse({"ok": True})
 
 

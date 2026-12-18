@@ -84,6 +84,63 @@ def locked_usernames():
     return sorted({a.username for a in attempts if a.username})
 
 
+def save_board_settings(recent_days, warning_hour):
+    current = BoardSettings.get()
+    current.recent_days = recent_days
+    current.warning_hour = warning_hour
+    current.save()
+    return current
+
+
+def add_category(name):
+    top = Category.objects.order_by("-order").values_list("order", flat=True).first()
+    return Category.objects.create(name=name, order=(top or 0) + 1)
+
+
+def update_category(category, *, name, order=None):
+    category.name = name
+    if order is not None:
+        category.order = order
+    category.save()
+    return category
+
+
+def set_category_active(category, active):
+    category.active = active
+    category.save(update_fields=["active"])
+    return category
+
+
+def token_account(pk, active_only=True):
+    """The account behind a token page or call: a Member's account (active ones only for a new token), or 404."""
+    members = Member.objects.filter(account_id=pk).select_related("account")
+    if active_only:
+        members = members.filter(account__is_active=True)
+    member = members.first()
+    if member is None:
+        raise Http404
+    return member.account
+
+
+def replace_token(account):
+    """Atomically replace the account's token; the new key is shown once by the caller."""
+    with transaction.atomic():
+        Token.objects.filter(user=account).delete()
+        return Token.objects.create(user=account)
+
+
+def revoke_token(account):
+    Token.objects.filter(user=account).delete()
+
+
+def unlock_username(username):
+    """Reset the lockout of a username that is locked right now. False when it is not locked."""
+    if username in locked_usernames():
+        axes_reset(username=username)
+        return True
+    return False
+
+
 def _page(request, *, settings_form=None, add_form=None, bad_category=None, new_token=None):
     members = Member.objects.filter(account__is_active=True).select_related("account").order_by("name")
     tokens = {t.user_id for t in Token.objects.all()}
@@ -114,10 +171,7 @@ def reglages(request):
         form = SettingsForm(request.POST)
         if not form.is_valid():
             return _page(request, settings_form=form)
-        current = BoardSettings.get()
-        current.recent_days = form.cleaned_data["recent_days"]
-        current.warning_hour = form.cleaned_data["warning_hour"]
-        current.save()
+        save_board_settings(form.cleaned_data["recent_days"], form.cleaned_data["warning_hour"])
         messages.success(request, "Réglages enregistrés.")
         return redirect("reglages")
     return _page(request)
@@ -129,8 +183,7 @@ def category_add(request):
     form = CategoryForm(request.POST)
     if not form.is_valid():
         return _page(request, add_form=form)
-    top = Category.objects.order_by("-order").values_list("order", flat=True).first()
-    Category.objects.create(name=form.cleaned_data["name"], order=(top or 0) + 1)
+    add_category(form.cleaned_data["name"])
     messages.success(request, "Catégorie ajoutée.")
     return redirect("reglages")
 
@@ -142,10 +195,7 @@ def category_edit(request, pk):
     form = CategoryForm(request.POST, category=category)
     if not form.is_valid():
         return _page(request, bad_category=(category, form))
-    category.name = form.cleaned_data["name"]
-    if form.cleaned_data["order"] is not None:
-        category.order = form.cleaned_data["order"]
-    category.save()
+    update_category(category, name=form.cleaned_data["name"], order=form.cleaned_data["order"])
     messages.success(request, "Catégorie enregistrée.")
     return redirect("reglages")
 
@@ -154,30 +204,17 @@ def category_edit(request, pk):
 @require_POST
 def category_active(request, pk):
     category = get_object_or_404(Category, pk=pk)
-    category.active = bool(request.POST.get("active"))
-    category.save(update_fields=["active"])
+    set_category_active(category, bool(request.POST.get("active")))
     messages.success(request, "Catégorie réactivée." if category.active else "Catégorie retirée de la liste.")
     return redirect("reglages")
-
-
-def _token_account(pk, active_only=True):
-    members = Member.objects.filter(account_id=pk).select_related("account")
-    if active_only:
-        members = members.filter(account__is_active=True)
-    member = members.first()
-    if member is None:
-        raise Http404
-    return member.account
 
 
 @parents_only
 @require_POST
 def token_create(request, pk):
     """Replace the account's token. The key is shown on this response only."""
-    account = _token_account(pk)
-    with transaction.atomic():
-        Token.objects.filter(user=account).delete()
-        token = Token.objects.create(user=account)
+    account = token_account(pk)
+    token = replace_token(account)
     response = _page(request, new_token={"name": account.member.name, "key": token.key})
     response["Cache-Control"] = "no-store"
     return response
@@ -186,8 +223,7 @@ def token_create(request, pk):
 @parents_only
 @require_POST
 def token_revoke(request, pk):
-    account = _token_account(pk, active_only=False)
-    Token.objects.filter(user=account).delete()
+    revoke_token(token_account(pk, active_only=False))
     messages.success(request, "Jeton révoqué.")
     return redirect("reglages")
 
@@ -196,7 +232,6 @@ def token_revoke(request, pk):
 @require_POST
 def unlock(request):
     username = request.POST.get("username", "")
-    if username in locked_usernames():
-        axes_reset(username=username)
+    if unlock_username(username):
         messages.success(request, f"Compte « {username} » débloqué.")
     return redirect("reglages")
