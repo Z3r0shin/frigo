@@ -14,6 +14,9 @@ class CategoryAdmin(admin.ModelAdmin):
     list_display = ("name", "order", "active")
     list_editable = ("order", "active")
 
+    def has_delete_permission(self, request, obj=None):
+        return False
+
 
 @admin.register(BoardSettings)
 class BoardSettingsAdmin(admin.ModelAdmin):

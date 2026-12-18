@@ -1,4 +1,3 @@
-from datetime import timedelta
 from functools import wraps
 
 from axes.models import AccessAttempt
@@ -6,7 +5,7 @@ from axes.utils import reset as axes_reset
 from django import forms
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -86,7 +85,7 @@ def locked_usernames():
 
 
 def _page(request, *, settings_form=None, add_form=None, bad_category=None, new_token=None):
-    members = Member.objects.filter(account__isnull=False).select_related("account").order_by("name")
+    members = Member.objects.filter(account__is_active=True).select_related("account").order_by("name")
     tokens = {t.user_id for t in Token.objects.all()}
     categories = []
     for category in Category.objects.all():
@@ -161,8 +160,11 @@ def category_active(request, pk):
     return redirect("reglages")
 
 
-def _token_account(pk):
-    member = Member.objects.filter(account_id=pk).select_related("account").first()
+def _token_account(pk, active_only=True):
+    members = Member.objects.filter(account_id=pk).select_related("account")
+    if active_only:
+        members = members.filter(account__is_active=True)
+    member = members.first()
     if member is None:
         raise Http404
     return member.account
@@ -173,8 +175,9 @@ def _token_account(pk):
 def token_create(request, pk):
     """Replace the account's token. The key is shown on this response only."""
     account = _token_account(pk)
-    Token.objects.filter(user=account).delete()
-    token = Token.objects.create(user=account)
+    with transaction.atomic():
+        Token.objects.filter(user=account).delete()
+        token = Token.objects.create(user=account)
     response = _page(request, new_token={"name": account.member.name, "key": token.key})
     response["Cache-Control"] = "no-store"
     return response
@@ -183,7 +186,7 @@ def token_create(request, pk):
 @parents_only
 @require_POST
 def token_revoke(request, pk):
-    account = _token_account(pk)
+    account = _token_account(pk, active_only=False)
     Token.objects.filter(user=account).delete()
     messages.success(request, "Jeton révoqué.")
     return redirect("reglages")

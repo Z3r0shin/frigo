@@ -13,7 +13,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework.test import APIRequestFactory
 
-from board.models import BoardSettings, Category, Member, Note
+from board.models import BoardSettings, Category, Member
 from tests.factories import PASSWORD, make_family, make_note
 from tests.test_auth import sign_in
 
@@ -38,18 +38,58 @@ def test_url_is_the_literal_path():
     assert reverse("reglages") == URL
 
 
-def test_kid_and_accountless_user_get_french_403(family):
+ROUTES = [
+    ("get", URL), ("post", URL),
+    ("post", "/reglages/categories/"), ("post", "/reglages/categories/1/"),
+    ("post", "/reglages/categories/1/actif/"),
+    ("post", "/reglages/jetons/1/creer/"), ("post", "/reglages/jetons/1/revoquer/"),
+    ("post", "/reglages/debloquer/"),
+]
+
+
+@pytest.mark.parametrize("method,path", ROUTES)
+@pytest.mark.parametrize("who", ["kid", "stray"])
+def test_non_parents_get_french_403(family, who, method, path):
+    client = Client()
+    if who == "kid":
+        client.force_login(family.lea.account)
+    else:
+        client.force_login(get_user_model().objects.create_user(username="stray", password=PASSWORD, is_staff=True))
+    response = getattr(client, method)(path)
+    assert response.status_code == 403
+    assert "Action refusée" in response.content.decode()
+
+
+def test_kid_cannot_touch_tokens(family):
+    victim = family.zoe.account
+    Token.objects.create(user=victim)
+    before = list(Token.objects.values_list("user_id", "key"))
     kid = Client()
     kid.force_login(family.lea.account)
-    stray = get_user_model().objects.create_user(username="stray", password=PASSWORD, is_staff=True)
-    other = Client()
-    other.force_login(stray)
-    for client in (kid, other):
-        for method, path in [("get", URL), ("post", URL), ("post", "/reglages/categories/"),
-                             ("post", "/reglages/debloquer/")]:
-            response = getattr(client, method)(path)
-            assert response.status_code == 403
-            assert "Action refusée" in response.content.decode()
+    assert kid.post(f"/reglages/jetons/{victim.pk}/revoquer/").status_code == 403
+    assert kid.post(f"/reglages/jetons/{victim.pk}/creer/").status_code == 403
+    assert kid.post(f"/reglages/jetons/{family.lea.account.pk}/creer/").status_code == 403
+    assert list(Token.objects.values_list("user_id", "key")) == before
+
+
+def test_inactive_account_not_listed_and_404(family, parent):
+    acc = family.ines.account
+    acc.is_active = False
+    acc.save()
+    assert "Inès" not in parent.get(URL).content.decode()
+    assert parent.post(f"/reglages/jetons/{acc.pk}/creer/").status_code == 404
+    assert not Token.objects.exists()
+    # a leftover token of a deactivated account can still be revoked
+    Token.objects.create(user=acc)
+    assert parent.post(f"/reglages/jetons/{acc.pk}/revoquer/").status_code == 302
+    assert not Token.objects.exists()
+
+
+def test_category_admin_forbids_delete(family):
+    c = Client()
+    c.force_login(family.papa.account)
+    assert c.post(f"/admin/board/category/{family.ecole.pk}/delete/", {"post": "yes"}).status_code == 403
+    assert Category.objects.filter(pk=family.ecole.pk).exists()
 
 
 def test_anonymous_is_sent_to_login():
