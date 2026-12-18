@@ -1,0 +1,20 @@
+{% extends "board/base.html" %}
+{% load qc %}
+{% block title %}Note{% endblock %}
+{% block content %}
+{% include "board/_card.html" %}
+{% if note.can_edit %}<p><a class="button" href="{% url 'note-edit' note.public_id %}">Modifier</a></p>{% endif %}
+{% if note.can_withdraw %}
+<form method="post" action="{% url 'note-withdraw' note.public_id %}">
+  {% csrf_token %}
+  <button type="submit">Retirer la note</button>
+</form>
+{% endif %}
+<h2>Historique</h2>
+<ul class="history">
+  {% for line in note.history %}
+  <li>{{ line.what }} — {{ line.who }}, {{ line.at|qc_datetime }}{% if line.comment %} : « {{ line.comment }} »{% endif %}</li>
+  {% endfor %}
+</ul>
+<p><a href="/">Retour au babillard</a></p>
+{% endblock %}

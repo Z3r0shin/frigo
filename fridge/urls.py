@@ -4,6 +4,12 @@ from django.urls import include, path
 from board import views
 
 urlpatterns = [
+    path("", views.babillard, name="board"),
+    path("notes/nouvelle/", views.note_new, name="note-new"),
+    path("notes/<uuid:public_id>/", views.note_page, name="note"),
+    path("notes/<uuid:public_id>/modifier/", views.note_edit, name="note-edit"),
+    path("notes/<uuid:public_id>/retirer/", views.note_withdraw, name="note-withdraw"),
+    path("notes/<uuid:public_id>/repondre/", views.note_answer, name="note-answer"),
     path("admin/", admin.site.urls),
     path("connexion/", views.FamilyLoginView.as_view(), name="login"),
     path("deconnexion/", views.FamilyLogoutView.as_view(), name="logout"),

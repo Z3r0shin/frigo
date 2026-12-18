@@ -1,0 +1,176 @@
+from datetime import timedelta
+
+from django.db.models import F, Prefetch
+from django.shortcuts import redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods, require_POST
+
+from board.actions import NotAllowed, answer_note, answerers, edit_note, post_note, withdraw_note
+from board.models import BoardSettings, Event, EventKind, Note, Status, member_of
+from board.visibility import get_visible_note, visible_notes
+
+from .forms import AnswerForm, NoteForm
+
+WAITING = (Status.NOUVEAU, Status.ECHU)
+
+
+def _with_cards(queryset):
+    events = Event.objects.select_related("actor__member").order_by("-at", "-id")
+    return queryset.select_related("kid", "category", "made_by__member").prefetch_related(
+        Prefetch("events", queryset=events, to_attr="events_newest")
+    )
+
+
+def board_sections(user, now):
+    """The board's two lists, shared with the API. A note shows in one section only."""
+    notes = _with_cards(visible_notes(user))
+    waiting = notes.filter(status__in=WAITING, withdrawn_at__isnull=True)
+    en_attente = waiting.order_by(F("deadline").asc(nulls_last=True), "created_at", "id")
+    since = now - timedelta(days=BoardSettings.get().recent_days)
+    recents = (
+        notes.exclude(pk__in=waiting.values("pk")).filter(changed_at__gte=since).order_by("-changed_at", "-id")
+    )
+    return {"recents": recents, "en_attente": en_attente}
+
+
+def _who(event):
+    member = getattr(event.actor, "member", None) if event.actor_id else None
+    return member.name if member else "Quelqu'un"
+
+
+def _decorate(note, user, member):
+    """Attach what the templates need: latest answer, and which controls this person gets."""
+    answers = [e for e in note.events_newest if e.kind == EventKind.ANSWERED]
+    note.latest_answer = None
+    if answers:
+        e = answers[0]
+        note.latest_answer = {"status": e.get_status_display(), "who": _who(e), "at": e.at, "comment": e.comment}
+    note.history = [
+        {
+            "what": e.get_status_display() if e.kind == EventKind.ANSWERED else e.get_kind_display(),
+            "who": _who(e),
+            "at": e.at,
+            "comment": e.comment,
+        }
+        for e in note.events_newest
+    ]
+    live = note.withdrawn_at is None
+    mine = note.made_by_id == user.pk or (member is not None and member.is_parent and note.made_by_parent)
+    note.can_withdraw = live and mine
+    note.can_edit = live and mine and note.first_answered_at is None
+    note.can_answer = live and user.pk in {a.pk for a in answerers(note)}
+    note.by_parent = note.made_by_parent
+    note.maker_name = _who_account(note)
+    return note
+
+
+def _who_account(note):
+    member = getattr(note.made_by, "member", None)
+    return member.name if member else "Quelqu'un"
+
+
+def forbidden(request, exc):
+    return render(request, "board/403.html", {"message": str(exc)}, status=403)
+
+
+def babillard(request):
+    user, now = request.user, timezone.now()
+    member = member_of(user)
+    sections = board_sections(user, now)
+    ctx = {
+        "en_attente": [_decorate(n, user, member) for n in sections["en_attente"]],
+        "recents": [_decorate(n, user, member) for n in sections["recents"]],
+        "answer_form": AnswerForm(),
+        "recent_days": BoardSettings.get().recent_days,
+    }
+    return render(request, "board/babillard.html", ctx)
+
+
+@require_http_methods(["GET", "POST"])
+def note_new(request):
+    user = request.user
+    member = member_of(user)
+    if member is None:
+        return forbidden(request, NotAllowed("Ce compte n'est pas un membre de la famille."))
+    form = NoteForm(request.POST or None, member=member)
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        try:
+            note = post_note(
+                user,
+                kid=data["kid"] if member.is_parent else member,
+                text=data["text"],
+                category=data["category"],
+                private=data["private"],
+                deadline=data["deadline"],
+                now=timezone.now(),
+            )
+        except NotAllowed as exc:
+            return forbidden(request, exc)
+        return redirect("note", public_id=note.public_id)
+    return render(request, "board/note_form.html", {"form": form, "title": "Nouvelle note", "editing": False})
+
+
+@require_http_methods(["GET", "POST"])
+def note_edit(request, public_id):
+    user = request.user
+    note = get_visible_note(user, public_id)
+    member = member_of(user)
+    initial = {
+        "text": note.text, "category": note.category_id, "private": note.private, "deadline": note.deadline,
+    }
+    form = NoteForm(request.POST or None, member=member, note=note, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        try:
+            edit_note(
+                user, note,
+                text=data["text"], category=data["category"], private=data["private"],
+                deadline=data["deadline"], now=timezone.now(),
+            )
+        except NotAllowed as exc:
+            return forbidden(request, exc)
+        return redirect("note", public_id=note.public_id)
+    if request.method == "GET" and (member is None or not (
+        note.withdrawn_at is None and note.first_answered_at is None
+        and (note.made_by_id == user.pk or (member.is_parent and note.made_by_parent))
+    )):
+        return forbidden(request, NotAllowed("Vous ne pouvez pas modifier cette note."))
+    return render(
+        request, "board/note_form.html",
+        {"form": form, "title": "Modifier la note", "editing": True, "note": note},
+    )
+
+
+def note_page(request, public_id):
+    user = request.user
+    note = get_visible_note(user, public_id)
+    note = _with_cards(Note.objects.filter(pk=note.pk)).get()
+    _decorate(note, user, member_of(user))
+    return render(request, "board/note.html", {"note": note, "answer_form": AnswerForm()})
+
+
+@require_POST
+def note_withdraw(request, public_id):
+    note = get_visible_note(request.user, public_id)
+    try:
+        withdraw_note(request.user, note, now=timezone.now())
+    except NotAllowed as exc:
+        return forbidden(request, exc)
+    return redirect("note", public_id=note.public_id)
+
+
+@require_POST
+def note_answer(request, public_id):
+    note = get_visible_note(request.user, public_id)
+    form = AnswerForm(request.POST)
+    if not form.is_valid():
+        return forbidden(request, NotAllowed("Réponse invalide."))
+    try:
+        answer_note(
+            request.user, note,
+            status=form.cleaned_data["status"], comment=form.cleaned_data["comment"], now=timezone.now(),
+        )
+    except NotAllowed as exc:
+        return forbidden(request, exc)
+    return redirect("note", public_id=note.public_id)

@@ -1,0 +1,18 @@
+{% extends "board/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+<form method="post" class="note-form">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for field in form %}
+  <p>
+    {% if field.name == "private" %}{{ field }} <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+    {% else %}<label for="{{ field.id_for_label }}">{{ field.label }}</label><br>{{ field }}{% endif %}
+    {{ field.errors }}
+  </p>
+  {% endfor %}
+  <button type="submit">{% if editing %}Enregistrer{% else %}Publier{% endif %}</button>
+  <a href="{% if editing %}{% url 'note' note.public_id %}{% else %}/{% endif %}">Annuler</a>
+</form>
+{% endblock %}

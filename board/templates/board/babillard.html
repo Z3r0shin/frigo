@@ -1,0 +1,12 @@
+{% extends "board/base.html" %}
+{% block content %}
+<p><a class="button" href="{% url 'note-new' %}">Nouvelle note</a></p>
+<section>
+  <h2>En attente</h2>
+  {% for note in en_attente %}{% include "board/_card.html" %}{% empty %}<p class="empty">Rien en attente.</p>{% endfor %}
+</section>
+<section>
+  <h2>Récemment modifiés</h2>
+  {% for note in recents %}{% include "board/_card.html" %}{% empty %}<p class="empty">Rien de récent.</p>{% endfor %}
+</section>
+{% endblock %}

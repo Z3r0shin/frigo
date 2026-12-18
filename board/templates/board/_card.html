@@ -1,0 +1,16 @@
+{% load qc %}
+<article class="card{% if note.withdrawn_at %} withdrawn{% endif %} status-{{ note.status }}">
+  <p class="meta">
+    <a href="{% url 'note' note.public_id %}"><strong>{{ note.kid.name }}</strong></a>
+    · {{ note.category.name }}{% if note.private %} · privé{% endif %}{% if note.by_parent %} · de {{ note.maker_name }}{% endif %}
+  </p>
+  <p class="text">{{ note.text|linebreaksbr }}{% if note.deadline %} <span class="deadline">{{ note.deadline|qc_deadline }}</span>{% endif %}</p>
+  <p class="state">
+    {% if note.withdrawn_at %}Retirée
+    {% elif note.latest_answer %}{{ note.latest_answer.status }} — {{ note.latest_answer.who }}, {{ note.latest_answer.at|qc_datetime }}
+    {% if note.status == "echu" %}· Échu{% endif %}
+    {% else %}{{ note.get_status_display }}{% endif %}
+  </p>
+  {% if note.latest_answer.comment and not note.withdrawn_at %}<p class="comment">« {{ note.latest_answer.comment }} »</p>{% endif %}
+  {% if note.can_answer %}{% include "board/_answer_form.html" %}{% endif %}
+</article>
