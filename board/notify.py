@@ -119,4 +119,9 @@ def _send_push(user, title, url):
 
 
 def unread_count(user):
-    return Notification.objects.filter(recipient=user, read_at__isnull=True).count()
+    """Unread notifications of notes the user may still see (same rule as the bell list)."""
+    from .visibility import visible_notes
+
+    return Notification.objects.filter(
+        recipient=user, read_at__isnull=True, event__note__in=visible_notes(user)
+    ).count()

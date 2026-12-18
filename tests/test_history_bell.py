@@ -40,7 +40,7 @@ def test_history_filters(fam, client):
     assert "Note de Zoé" in body and "Note refusée" not in body
 
     body = client.get("/historique/", {"statut": "retiree"}).content.decode()
-    assert "Note retirée" in body and "Retirée" in body and "Note refusée" not in body
+    assert "Note retirée" in body and 'class="card withdrawn' in body and "Note refusée" not in body
     assert refused and other and gone
 
 
@@ -121,6 +121,8 @@ def test_bell_hidden_note_cannot_be_opened(fam, client):
     note.kid = fam.zoe
     note.save()
     login(client, fam.lea)
+    assert unread_count(fam.lea.account) == 0
+    assert client.get("/cloche/compte/").json() == {"unread": 0}
     assert "Zoé" not in client.get("/cloche/").content.decode()
     assert client.get(f"/cloche/{notification.public_id}/").status_code == 404
     notification.refresh_from_db()

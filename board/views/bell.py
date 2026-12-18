@@ -14,7 +14,7 @@ def bell(request):
     user = request.user
     notifications = (
         Notification.objects.filter(recipient=user, event__note__in=visible_notes(user))
-        .select_related("event__note__kid", "event__actor__member")
+        .select_related("event__note__kid", "event__note__made_by__member", "event__actor__member")
         .order_by("-event__at", "-id")
     )
     page = Paginator(notifications, PER_PAGE).get_page(request.GET.get("page"))
