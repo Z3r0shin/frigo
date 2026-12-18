@@ -29,4 +29,7 @@ urlpatterns = [
     path("webauthn/", include("django_otp_webauthn.urls", namespace="otp_webauthn")),
     path("manifest.webmanifest", views.manifest, name="manifest"),
     path("sw.js", views.service_worker, name="service-worker"),
+    path("push/cle/", views.push_key, name="push-key"),
+    path("push/abonner/", views.subscribe, name="push-subscribe"),
+    path("push/verifier/", views.verify, name="push-verify"),
 ]

@@ -1,12 +1,89 @@
-// Keeps the bell badge in the header current: asks the server for the unread count every 60 s.
+// Bell badge, service worker, push subscription. No framework.
 (function () {
   var badge = document.getElementById("bell-count");
-  if (!badge) return;
-  function refresh() {
-    fetch("/cloche/compte/", { credentials: "same-origin", headers: { Accept: "application/json" } })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (data) { if (data) badge.textContent = data.unread; })
-      .catch(function () {});
+  var supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+  function cookie(name) {
+    var m = document.cookie.match("(?:^|; )" + name + "=([^;]*)");
+    return m ? decodeURIComponent(m[1]) : "";
   }
-  setInterval(refresh, 60000);
+  function postJson(url, data) {
+    return fetch(url, {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": cookie("csrftoken") },
+      body: JSON.stringify(data)
+    });
+  }
+  function show(id, on) { var e = document.getElementById(id); if (e) e.hidden = !on; }
+  function toKey(base64url) {
+    var pad = "=".repeat((4 - (base64url.length % 4)) % 4);
+    var raw = atob((base64url + pad).replace(/-/g, "+").replace(/_/g, "/"));
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  if (badge) {
+    setInterval(function () {
+      fetch("/cloche/compte/", { credentials: "same-origin", headers: { Accept: "application/json" } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) { if (data) badge.textContent = data.unread; })
+        .catch(function () {});
+    }, 60000);
+  }
+
+  var button = document.getElementById("push-enable");
+  if (!supported) {
+    if (button) button.hidden = true;
+    show("push-unsupported", true);
+    return;
+  }
+
+  function fillEndpoint(subscription) {
+    var fields = document.querySelectorAll('input[name="push_endpoint"]');
+    for (var i = 0; i < fields.length; i++) fields[i].value = subscription ? subscription.endpoint : "";
+  }
+
+  function showState(subscription, mine) {
+    if (!button) return;
+    var active = !!(subscription && mine);
+    button.hidden = active;
+    show("push-active", active);
+    show("push-denied", !active && Notification.permission === "denied");
+  }
+
+  function check(registration) {
+    return registration.pushManager.getSubscription().then(function (subscription) {
+      fillEndpoint(subscription);
+      if (!subscription || !badge) { showState(subscription, false); return; }
+      // Signed in: have the server drop this device's subscription if it belongs to another account.
+      return postJson("/push/verifier/", { endpoint: subscription.endpoint })
+        .then(function (r) { return r.ok ? r.json() : { mine: false }; })
+        .then(function (data) { showState(subscription, data.mine); });
+    });
+  }
+
+  function enable(registration) {
+    button.disabled = true;
+    Notification.requestPermission().then(function (permission) {
+      if (permission !== "granted") return;
+      return fetch("/push/cle/", { credentials: "same-origin" })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          return registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toKey(data.key) });
+        })
+        .then(function (subscription) {
+          var json = subscription.toJSON();
+          return postJson("/push/abonner/", { endpoint: json.endpoint, keys: json.keys })
+            .then(function (r) { if (r.ok) { fillEndpoint(subscription); showState(subscription, true); } });
+        });
+    }).catch(function () {}).then(function () { button.disabled = false; });
+  }
+
+  navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(function () {
+    return navigator.serviceWorker.ready;
+  }).then(function (registration) {
+    if (button) button.addEventListener("click", function () { enable(registration); });
+    return check(registration);
+  }).catch(function () {});
 })();
