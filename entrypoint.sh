@@ -9,7 +9,7 @@ FRIDGE_DEBUG=1 python manage.py init_secrets
 case "${1:-web}" in
   web)
     python manage.py migrate --noinput
-    exec gunicorn fridge.wsgi:application --bind 0.0.0.0:8000 --workers 2 --no-control-socket
+    exec gunicorn fridge.wsgi:application --bind "${FRIDGE_BIND:-127.0.0.1:8000}" --workers 2 --no-control-socket
     ;;
   ticker)
     exec python manage.py ticker

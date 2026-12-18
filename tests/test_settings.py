@@ -55,7 +55,11 @@ def test_settings_values(monkeypatch, tmp_path):
     assert s.CSRF_COOKIE_SECURE is True
     assert "fridge.example.ts.net" in s.ALLOWED_HOSTS
     assert "localhost" in s.ALLOWED_HOSTS
-    assert s.CSRF_TRUSTED_ORIGINS == ["https://fridge.example.ts.net:8443"]
+    assert s.CSRF_TRUSTED_ORIGINS == ["https://fridge.example.ts.net"]
+    assert s.OTP_WEBAUTHN_RP_ID == "fridge.example.ts.net"
+    assert s.OTP_WEBAUTHN_ALLOWED_ORIGINS == ["https://fridge.example.ts.net"]
+    assert s.AXES_CLIENT_IP_CALLABLE == "board.client_address.client_address"
+    assert s.AXES_LOCKOUT_PARAMETERS == [["username", "ip_address"]]
     assert s.DATABASES["default"]["OPTIONS"]["transaction_mode"] == "IMMEDIATE"
     assert s.SECRET_KEY == "test-key"
     assert s.DATA_DIR == tmp_path

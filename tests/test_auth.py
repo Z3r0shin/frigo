@@ -78,6 +78,37 @@ def test_lockout_by_username(client, family):
     assert sign_in(client, "léa").status_code == 302
 
 
+def test_lockout_is_per_address(client, family):
+    # Five failures from one address lock that username there only.
+    elsewhere = {"HTTP_X_FORWARDED_FOR": "203.0.113.7"}
+    home = {"HTTP_X_FORWARDED_FOR": "198.51.100.9"}
+    for _ in range(5):
+        client.post(reverse("login"), {"username": "léa", "password": "mauvais"}, **elsewhere)
+    locked = client.post(reverse("login"), {"username": "léa", "password": PASSWORD}, **elsewhere)
+    assert "Compte bloqué" in locked.content.decode()
+    assert "_auth_user_id" not in client.session
+
+    assert client.post(reverse("login"), {"username": "léa", "password": PASSWORD}, **home).status_code == 302
+
+
+@pytest.mark.parametrize(
+    "meta, expected",
+    [
+        ({"HTTP_X_FORWARDED_FOR": "203.0.113.7", "REMOTE_ADDR": "127.0.0.1"}, "203.0.113.7"),
+        ({"HTTP_X_FORWARDED_FOR": "2001:db8:1:2:aaaa::1", "REMOTE_ADDR": "127.0.0.1"}, "2001:db8:1:2::"),
+        ({"HTTP_X_FORWARDED_FOR": "2001:db8:1:2:bbbb::9", "REMOTE_ADDR": "127.0.0.1"}, "2001:db8:1:2::"),
+        ({"HTTP_X_FORWARDED_FOR": "::ffff:203.0.113.7", "REMOTE_ADDR": "127.0.0.1"}, "203.0.113.7"),
+        ({"HTTP_X_FORWARDED_FOR": "203.0.113.7, 10.0.0.1", "REMOTE_ADDR": "127.0.0.1"}, "127.0.0.1"),
+        ({"HTTP_X_FORWARDED_FOR": "pas une adresse", "REMOTE_ADDR": "127.0.0.1"}, "127.0.0.1"),
+        ({"REMOTE_ADDR": "127.0.0.1"}, "127.0.0.1"),
+    ],
+)
+def test_client_address(rf, meta, expected):
+    from board.client_address import client_address
+
+    assert client_address(rf.get("/", **meta)) == expected
+
+
 def test_session_age(client, family):
     sign_in(client, "léa")
     assert client.session.get_expiry_age() == 90 * 24 * 3600

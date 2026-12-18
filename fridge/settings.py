@@ -26,7 +26,7 @@ if not DEBUG and not FRIDGE_PUBLIC_HOST:
 
 ALLOWED_HOSTS = ["localhost"] + ([FRIDGE_PUBLIC_HOST] if FRIDGE_PUBLIC_HOST else [])
 if FRIDGE_PUBLIC_HOST:
-    FRIDGE_PUBLIC_ORIGIN = f"https://{FRIDGE_PUBLIC_HOST}:8443"
+    FRIDGE_PUBLIC_ORIGIN = f"https://{FRIDGE_PUBLIC_HOST}"
     CSRF_TRUSTED_ORIGINS = [FRIDGE_PUBLIC_ORIGIN]
     OTP_WEBAUTHN_RP_ID = FRIDGE_PUBLIC_HOST
     OTP_WEBAUTHN_ALLOWED_ORIGINS = [FRIDGE_PUBLIC_ORIGIN]
@@ -125,18 +125,18 @@ LOGOUT_REDIRECT_URL = "/connexion/"
 SESSION_COOKIE_AGE = 90 * 24 * 3600
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
-# The Funnel hands plain HTTP to the app, so SECURE_PROXY_SSL_HEADER stays unset;
+# Tailscale's serve proxy hands plain HTTP to the app, so SECURE_PROXY_SSL_HEADER stays unset;
 # the public origin is set explicitly above.
 
 AXES_FAILURE_LIMIT = 5
 AXES_COOLOFF_TIME = timedelta(minutes=15)
-AXES_CLIENT_IP_CALLABLE = lambda request: None  # noqa: E731  (lock by username only, never by address)
 AXES_LOCKOUT_TEMPLATE = "board/verrouille.html"
-AXES_LOCKOUT_PARAMETERS = ["username"]
+# Lock a username for one client address only, so a stranger's guesses never lock a kid out of their own phone.
+# The address comes from X-Forwarded-For, set by Tailscale's proxy (see board/client_address.py). Nothing else
+# reaches gunicorn: in compose.yaml it listens on 127.0.0.1 inside the tailscale container's network.
+AXES_CLIENT_IP_CALLABLE = "board.client_address.client_address"
+AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]
 AXES_RESET_ON_SUCCESS = True
-# axes W006 warns that locking by username alone lets an attacker rotate IPs or cookies. That is the intended
-# design (lock by username only, so a kid on a shared network is not locked out by someone else's guesses).
-SILENCED_SYSTEM_CHECKS = ["axes.W006"]
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [

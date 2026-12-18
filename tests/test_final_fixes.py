@@ -84,6 +84,7 @@ def test_entrypoint_umask_and_control_socket():
     lines = text.splitlines()
     assert "umask 077" in lines[:4]
     assert "--no-control-socket" in text
+    assert '--bind "${FRIDGE_BIND:-127.0.0.1:8000}"' in text
 
 
 @skip_unless_repo_file("Dockerfile")

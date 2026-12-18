@@ -1,26 +1,71 @@
-# Family fridge board: two services from one image.
-# Values come from environment variables; see docs/deploy.md.
+# Family fridge board: its own Tailscale machine plus two services from one image.
+# Values come from ${...} placeholders replaced at install; see docs/deploy.md.
+#
+#   internet ── Funnel :443 ── ts (Tailscale machine, ends HTTPS) ── 127.0.0.1:8000 ── web (gunicorn)
+#                                                                           ticker (same data folder)
+# No NAS port is published: web lives inside ts's network and listens on 127.0.0.1 only.
 services:
+  ts:
+    image: ghcr.io/tailscale/tailscale:v1.102.5@sha256:c507f3a2a6ab1cabd8d809b98edeb41edbd5c3fb6ad9632ffd098b4c7d0b4065
+    hostname: ${FRIDGE_TS_HOSTNAME}
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: "${FRIDGE_TS_AUTHKEY}"
+      TS_HOSTNAME: ${FRIDGE_TS_HOSTNAME}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_ACCEPT_DNS: "false"
+      TS_AUTH_ONCE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - "${FRIDGE_TS_PATH}/state:/var/lib/tailscale"
+      - "${FRIDGE_TS_PATH}/serve.json:/config/serve.json:ro"
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
   web:
     image: ${FRIDGE_IMAGE}
     command: ["web"]
     restart: unless-stopped
-    ports:
-      - "${FRIDGE_HOST_PORT}:8000"
+    network_mode: "service:ts"
+    depends_on: [ts]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - "${FRIDGE_DATA_PATH}:/data"
     environment:
       FRIDGE_DATA_DIR: /data
+      FRIDGE_BIND: 127.0.0.1:8000
       FRIDGE_PUBLIC_HOST: ${FRIDGE_PUBLIC_HOST}
       FRIDGE_PUSH_CONTACT: ${FRIDGE_PUSH_CONTACT}
+    mem_limit: 512m
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
 
   ticker:
     image: ${FRIDGE_IMAGE}
     command: ["ticker"]
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - "${FRIDGE_DATA_PATH}:/data"
     environment:
       FRIDGE_DATA_DIR: /data
       FRIDGE_PUBLIC_HOST: ${FRIDGE_PUBLIC_HOST}
       FRIDGE_PUSH_CONTACT: ${FRIDGE_PUSH_CONTACT}
+    mem_limit: 256m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
