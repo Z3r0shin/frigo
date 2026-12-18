@@ -1,0 +1,26 @@
+# Family fridge board: two services from one image.
+# Values come from environment variables; see docs/deploy.md.
+services:
+  web:
+    image: ${FRIDGE_IMAGE}
+    command: ["web"]
+    restart: unless-stopped
+    ports:
+      - "${FRIDGE_HOST_PORT}:8000"
+    volumes:
+      - "${FRIDGE_DATA_PATH}:/data"
+    environment:
+      FRIDGE_DATA_DIR: /data
+      FRIDGE_PUBLIC_HOST: ${FRIDGE_PUBLIC_HOST}
+      FRIDGE_PUSH_CONTACT: ${FRIDGE_PUSH_CONTACT}
+
+  ticker:
+    image: ${FRIDGE_IMAGE}
+    command: ["ticker"]
+    restart: unless-stopped
+    volumes:
+      - "${FRIDGE_DATA_PATH}:/data"
+    environment:
+      FRIDGE_DATA_DIR: /data
+      FRIDGE_PUBLIC_HOST: ${FRIDGE_PUBLIC_HOST}
+      FRIDGE_PUSH_CONTACT: ${FRIDGE_PUSH_CONTACT}
