@@ -6,7 +6,8 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
 from board.actions import NotAllowed, answer_note, answerers, edit_note, may_change, post_note, withdraw_note
-from board.models import BoardSettings, Event, EventKind, Note, Status, member_of
+from board.history import history_notes
+from board.models import BoardSettings, Category, Event, EventKind, Member, Note, Role, Status, member_of
 from board.visibility import get_visible_note, visible_notes
 
 from .forms import AnswerForm, NoteForm
@@ -86,6 +87,22 @@ def babillard(request):
         "recent_days": BoardSettings.get().recent_days,
     }
     return render(request, "board/babillard.html", ctx)
+
+
+def historique(request):
+    user, q = request.user, request.GET
+    notes = history_notes(
+        user, personne=q.get("personne"), statut=q.get("statut"), categorie=q.get("categorie"),
+        du=q.get("du"), au=q.get("au"),
+    ).order_by("-created_at", "-id")
+    ctx = {
+        "notes": [_decorate(n, user) for n in _with_cards(notes)],
+        "kids": Member.objects.filter(role=Role.KID).order_by("name"),
+        "categories": Category.objects.all(),
+        "statuses": [*Status.choices, ("retiree", "Retirée")],
+        "q": {k: q.get(k, "") for k in ("personne", "statut", "categorie", "du", "au")},
+    }
+    return render(request, "board/historique.html", ctx)
 
 
 @require_http_methods(["GET", "POST"])

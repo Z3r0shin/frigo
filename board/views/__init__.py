@@ -1,7 +1,9 @@
+from .bell import bell, bell_count, bell_open  # noqa: F401
 from .account import FamilyLoginView, FamilyLogoutView, account_page, remove_passkey  # noqa: F401
 from .pages import (  # noqa: F401
     babillard,
     board_sections,
+    historique,
     note_answer,
     note_edit,
     note_new,

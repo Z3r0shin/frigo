@@ -1,4 +1,4 @@
-{% load static %}<!DOCTYPE html>
+{% load static qc %}<!DOCTYPE html>
 <html lang="fr-CA">
 <head>
   <meta charset="utf-8">
@@ -11,7 +11,11 @@
     <a href="/" class="brand">Babillard familial</a>
     {% if user.is_authenticated %}
     <nav>
+      <a href="{% url 'board' %}">Babillard</a>
+      <a href="{% url 'bell' %}">Cloche <span id="bell-count" class="badge">{% unread_bell %}</span></a>
+      <a href="{% url 'history' %}">Historique</a>
       <a href="{% url 'account' %}">Mon compte</a>
+      {% if user.member.role == "parent" %}<a href="/reglages/">Réglages</a>{% endif %}
       <form method="post" action="{% url 'logout' %}">
         {% csrf_token %}
         <input type="hidden" name="push_endpoint" value="">
@@ -22,6 +26,7 @@
   </header>
   {% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
   <main>{% block content %}{% endblock %}</main>
+  <script src="{% static 'board/push.js' %}" defer></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

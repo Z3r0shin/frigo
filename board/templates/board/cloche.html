@@ -1,0 +1,20 @@
+{% extends "board/base.html" %}
+{% load qc %}
+{% block title %}Cloche{% endblock %}
+{% block content %}
+<h2>Cloche</h2>
+<ul class="bell-list">
+  {% for item in page %}
+  <li class="bell-item{% if not item.read_at %} unread{% endif %}">
+    <a href="{% url 'bell-open' item.public_id %}">{{ item.title }}</a>
+    <span class="meta">{{ item.event.at|qc_datetime }}</span>
+  </li>
+  {% empty %}<li class="empty">Aucune notification.</li>{% endfor %}
+</ul>
+{% if page.has_other_pages %}
+<p class="pager">
+  {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Plus récentes</a>{% endif %}
+  {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Plus anciennes</a>{% endif %}
+</p>
+{% endif %}
+{% endblock %}
