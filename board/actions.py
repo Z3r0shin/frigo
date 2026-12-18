@@ -12,6 +12,9 @@ from .models import Category, Event, EventKind, Member, Note, Role, Status, memb
 ANSWER_STATUSES = (Status.ACCEPTE, Status.REFUSE, Status.FAIT)
 
 
+KEEP = object()  # "leave this field as the locked row has it" (edit_note)
+
+
 class NotAllowed(Exception):
     """The action is refused; the message is user-facing French."""
 
@@ -98,10 +101,15 @@ def post_note(actor, *, kid, text, category, private, deadline, now):
     return note
 
 
-def edit_note(actor, note, *, text, category, private, deadline, now):
+def edit_note(actor, note, *, text=KEEP, category=KEEP, private=KEEP, deadline=KEEP, now):
+    """Edit a note. A field passed as KEEP is taken from the row re-read inside the transaction."""
     member = _member(actor)
     with transaction.atomic():
         note = _lock(note)
+        text = note.text if text is KEEP else text
+        category = note.category if category is KEEP else category
+        private = note.private if private is KEEP else private
+        deadline = note.deadline if deadline is KEEP else deadline
         if not may_change(actor, note):
             raise NotAllowed("Vous ne pouvez pas modifier cette note.")
         if note.withdrawn_at is not None:

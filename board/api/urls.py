@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import path, re_path
 
 from . import views
 
@@ -18,4 +18,5 @@ urlpatterns = [
     path("reglages/", views.SettingsView.as_view()),
     path("jetons/<int:pk>/", views.TokenView.as_view()),
     path("deblocage/<str:username>/", views.Unlock.as_view()),
+    re_path(r"^.*$", views.not_found),
 ]

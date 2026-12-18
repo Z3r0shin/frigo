@@ -7,11 +7,13 @@ from django.utils import timezone
 from rest_framework import status as http
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.exceptions import ValidationError
+from rest_framework.decorators import api_view
 from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from board.actions import NotAllowed, answer_note, edit_note, post_note, withdraw_note
+from board.actions import KEEP, NotAllowed, answer_note, edit_note, post_note, withdraw_note
 from board.history import history_notes
 from board.models import BoardSettings, Category, Member, Note, member_of
 from board.views.bell import bell_page, open_notification
@@ -40,6 +42,18 @@ class IsParent(BasePermission):
     def has_permission(self, request, view):
         member = member_of(request.user)
         return member is not None and member.is_parent
+
+
+def _body(request):
+    """The JSON body as an object, or 400."""
+    if not isinstance(request.data, dict):
+        raise ValidationError("Corps invalide.")
+    return request.data
+
+
+@api_view(["GET", "POST", "PUT", "PATCH", "DELETE"])
+def not_found(request):
+    raise Http404
 
 
 def _fail(form):
@@ -74,7 +88,7 @@ class NoteList(APIView):
         member = member_of(user)
         if member is None:
             raise NotAllowed("Ce compte n'est pas un membre de la famille.")
-        serializer = NoteInput(data=request.data)
+        serializer = NoteInput(data=_body(request))
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         kid = data.get("kid") or (None if member.is_parent else member)
@@ -95,15 +109,15 @@ class NoteDetail(APIView):
     def patch(self, request, public_id):
         user = request.user
         note = get_visible_note(user, public_id)  # first: hidden is always 404
-        serializer = NoteInput(data=request.data, partial=True)
+        serializer = NoteInput(data=_body(request), partial=True)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         edit_note(
             user, note,
-            text=data.get("text", note.text),
-            category=data.get("category", note.category),
-            private=data.get("private", note.private),
-            deadline=data["deadline"] if "deadline" in data else note.deadline,
+            text=data.get("text", KEEP),
+            category=data.get("category", KEEP),
+            private=data.get("private", KEEP),
+            deadline=data.get("deadline", KEEP),
             now=timezone.now(),
         )
         return Response(_fresh(note, user))
@@ -171,8 +185,11 @@ class PushSubscribe(APIView):
 
 
 class PasswordChange(APIView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password"
+
     def post(self, request):
-        serializer = PasswordInput(data=request.data)
+        serializer = PasswordInput(data=_body(request))
         serializer.is_valid(raise_exception=True)
         old, new = serializer.validated_data["old"], serializer.validated_data["new"]
         form = PasswordChangeForm(
@@ -203,7 +220,7 @@ class CategoryList(ParentsWrite):
         return Response([category_json(c) for c in Category.objects.all()])
 
     def post(self, request):
-        form = CategoryForm({"name": request.data.get("name")})
+        form = CategoryForm({"name": _body(request).get("name")})
         if not form.is_valid():
             _fail(form)
         category = settings_logic.add_category(form.cleaned_data["name"])
@@ -215,7 +232,7 @@ class CategoryDetail(APIView):
 
     def patch(self, request, pk):
         category = get_object_or_404(Category, pk=pk)
-        data = request.data
+        data = _body(request)
         form = CategoryForm(
             {"name": data.get("name", category.name), "order": data.get("order", category.order)}, category=category
         )
@@ -249,9 +266,10 @@ class SettingsView(APIView):
 
     def patch(self, request):
         current = BoardSettings.get()
+        data = _body(request)
         form = SettingsForm({
-            "recent_days": request.data.get("recent_days", current.recent_days),
-            "warning_hour": request.data.get("warning_hour", current.warning_hour),
+            "recent_days": data.get("recent_days", current.recent_days),
+            "warning_hour": data.get("warning_hour", current.warning_hour),
         })
         if not form.is_valid():
             _fail(form)

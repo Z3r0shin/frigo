@@ -272,3 +272,13 @@ def test_validation_error_message_is_french(fam, monkeypatch):
     with pytest.raises(NotAllowed) as e:
         post(fam, fam.papa, fam.theo)
     assert "enfant" in str(e.value)
+
+
+def test_edit_keep_takes_omitted_fields_from_the_locked_row(fam):
+    from board.actions import KEEP
+    note = make_note(fam.lea, fam.lea, fam.achats, text="avant")
+    stale = type(note).objects.get(pk=note.pk)
+    edit_note(fam.lea.account, note, text="deux", category=fam.ecole, private=False, deadline=None, now=NOW)
+    edit_note(fam.lea.account, stale, text="trois", category=KEEP, private=KEEP, deadline=KEEP, now=NOW)
+    note.refresh_from_db()
+    assert (note.text, note.category) == ("trois", fam.ecole)

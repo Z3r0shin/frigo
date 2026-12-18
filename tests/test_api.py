@@ -526,3 +526,81 @@ def test_unlock_only_currently_locked_usernames(fam):
     assert papa.post(f"{API}deblocage/léa/").status_code == 200
     assert not AccessAttempt.objects.filter(username="léa").exists()
     assert Client().post(reverse("login"), {"username": "léa", "password": PASSWORD}).status_code == 302
+
+
+# ---------------------------------------------------------------- hardening (fix round 1)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_throttle_cache():
+    from django.core.cache import cache
+    cache.clear()
+    yield
+    cache.clear()
+
+
+@pytest.mark.parametrize("method,path", [("post", "categories/"), ("patch", "categories/{cat}/"), ("patch", "reglages/"),
+                                         ("post", "notes/"), ("post", "push/abonner/"), ("post", "compte/mot-de-passe/")])
+@pytest.mark.parametrize("body", [[], "x", 5])
+def test_non_object_json_body_is_400_not_500(fam, method, path, body):
+    client = as_user(fam.papa)
+    response = getattr(client, method)(API + path.format(cat=fam.achats.pk), body, format="json")
+    assert response.status_code == 400 and response.json()["detail"] in ("Corps invalide.", "Abonnement invalide.")
+
+
+def test_malformed_json_gets_french_detail(fam):
+    response = as_user(fam.papa).post(f"{API}categories/", "{nope", content_type="application/json")
+    assert response.status_code == 400 and response.json() == {"detail": "JSON invalide."}
+
+
+def test_unknown_api_paths_are_json_404(fam):
+    response = as_user(fam.papa).get(f"{API}rien/du/tout/")
+    assert response.status_code == 404 and response.json() == {"detail": "Introuvable."}
+    assert response["Content-Type"].startswith("application/json")
+    missing = as_user(fam.papa).get(f"{API}notes/00000000-0000-4000-8000-000000000000/")
+    assert missing.status_code == 404 and missing.json() == {"detail": "Introuvable."}
+
+
+def test_html_accept_still_gets_json(fam):
+    response = as_user(fam.papa).get(f"{API}categories/", HTTP_ACCEPT="text/html")
+    assert response.status_code == 200 and response["Content-Type"].startswith("application/json")
+
+
+def test_password_change_is_throttled_with_french_429(fam):
+    client = as_user(fam.lea)
+    for _ in range(5):
+        assert client.post(f"{API}compte/mot-de-passe/", {"old": "Mauvais1!", "new": "Nouveau9?"}, format="json").status_code == 400
+    response = client.post(f"{API}compte/mot-de-passe/", {"old": PASSWORD, "new": "Nouveau9?"}, format="json")
+    assert response.status_code == 429 and "Trop de tentatives" in response.json()["detail"]
+    fam.lea.account.refresh_from_db()
+    assert fam.lea.account.check_password(PASSWORD)
+    assert as_user(fam.zoe).post(f"{API}compte/mot-de-passe/", {"old": "Mauvais1!", "new": "Nouveau9?"}, format="json").status_code == 400
+
+
+def test_patch_ignores_kid_status_and_made_by(fam):
+    note = make_note(fam.lea, fam.lea, fam.achats, text="avant")
+    response = as_user(fam.lea).patch(
+        note_url(note),
+        {"text": "après", "kid": fam.zoe.pk, "status": "fait", "made_by": {"name": "Papa"}, "id": "x"},
+        format="json",
+    )
+    assert response.status_code == 200
+    note.refresh_from_db()
+    assert (note.kid, note.status, note.made_by, note.text) == (fam.lea, "nouveau", fam.lea.account, "après")
+
+
+def test_patch_keeps_fields_changed_by_a_concurrent_edit(fam, monkeypatch):
+    from board.visibility import get_visible_note
+    note = make_note(fam.lea, fam.papa, fam.achats, text="avant")
+    stale = get_visible_note(fam.papa.account, note.public_id)
+    other = as_user(fam.papa).patch(note_url(note), {"category": fam.ecole.pk}, format="json")
+    assert other.status_code == 200
+    monkeypatch.setattr("board.api.views.get_visible_note", lambda user, public_id: stale)
+    assert as_user(fam.papa).patch(note_url(note), {"text": "nouveau"}, format="json").status_code == 200
+    note.refresh_from_db()
+    assert (note.text, note.category) == ("nouveau", fam.ecole)
+
+
+def test_kid_cannot_read_settings(fam):
+    response = as_user(fam.lea).get(f"{API}reglages/")
+    assert response.status_code == 403 and "members" not in response.json()
