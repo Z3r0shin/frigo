@@ -5,7 +5,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
-from board.actions import NotAllowed, answer_note, answerers, edit_note, post_note, withdraw_note
+from board.actions import NotAllowed, answer_note, answerers, edit_note, may_change, post_note, withdraw_note
 from board.models import BoardSettings, Event, EventKind, Note, Status, member_of
 from board.visibility import get_visible_note, visible_notes
 
@@ -34,11 +34,13 @@ def board_sections(user, now):
 
 
 def _who(event):
-    member = getattr(event.actor, "member", None) if event.actor_id else None
+    if event.actor_id is None:
+        return "Babillard"
+    member = getattr(event.actor, "member", None)
     return member.name if member else "Quelqu'un"
 
 
-def _decorate(note, user, member):
+def _decorate(note, user):
     """Attach what the templates need: latest answer, and which controls this person gets."""
     answers = [e for e in note.events_newest if e.kind == EventKind.ANSWERED]
     note.latest_answer = None
@@ -55,7 +57,7 @@ def _decorate(note, user, member):
         for e in note.events_newest
     ]
     live = note.withdrawn_at is None
-    mine = note.made_by_id == user.pk or (member is not None and member.is_parent and note.made_by_parent)
+    mine = may_change(user, note)
     note.can_withdraw = live and mine
     note.can_edit = live and mine and note.first_answered_at is None
     note.can_answer = live and user.pk in {a.pk for a in answerers(note)}
@@ -78,8 +80,8 @@ def babillard(request):
     member = member_of(user)
     sections = board_sections(user, now)
     ctx = {
-        "en_attente": [_decorate(n, user, member) for n in sections["en_attente"]],
-        "recents": [_decorate(n, user, member) for n in sections["recents"]],
+        "en_attente": [_decorate(n, user) for n in sections["en_attente"]],
+        "recents": [_decorate(n, user) for n in sections["recents"]],
         "answer_form": AnswerForm(),
         "recent_days": BoardSettings.get().recent_days,
     }
@@ -116,6 +118,12 @@ def note_edit(request, public_id):
     user = request.user
     note = get_visible_note(user, public_id)
     member = member_of(user)
+    if not may_change(user, note):
+        return forbidden(request, NotAllowed("Vous ne pouvez pas modifier cette note."))
+    if note.withdrawn_at is not None:
+        return forbidden(request, NotAllowed("Cette note est retirée."))
+    if note.first_answered_at is not None:
+        return forbidden(request, NotAllowed("Cette note a déjà reçu une réponse."))
     initial = {
         "text": note.text, "category": note.category_id, "private": note.private, "deadline": note.deadline,
     }
@@ -131,11 +139,6 @@ def note_edit(request, public_id):
         except NotAllowed as exc:
             return forbidden(request, exc)
         return redirect("note", public_id=note.public_id)
-    if request.method == "GET" and (member is None or not (
-        note.withdrawn_at is None and note.first_answered_at is None
-        and (note.made_by_id == user.pk or (member.is_parent and note.made_by_parent))
-    )):
-        return forbidden(request, NotAllowed("Vous ne pouvez pas modifier cette note."))
     return render(
         request, "board/note_form.html",
         {"form": form, "title": "Modifier la note", "editing": True, "note": note},
@@ -146,7 +149,7 @@ def note_page(request, public_id):
     user = request.user
     note = get_visible_note(user, public_id)
     note = _with_cards(Note.objects.filter(pk=note.pk)).get()
-    _decorate(note, user, member_of(user))
+    _decorate(note, user)
     return render(request, "board/note.html", {"note": note, "answer_form": AnswerForm()})
 
 

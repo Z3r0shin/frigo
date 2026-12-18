@@ -55,10 +55,13 @@ def _record(note, kind, actor, now, **fields):
     return event
 
 
-# Actions rely on _may_change/answerers excluding siblings; views must fetch the note via get_visible_note first.
-def _may_change(actor, member, note):
-    """The maker, or any parent when a parent made the note."""
-    return note.made_by_id == actor.pk or (member.is_parent and note.made_by_parent)
+# Actions rely on may_change/answerers excluding siblings; views must fetch the note via get_visible_note first.
+def may_change(user, note):
+    """May this account edit or withdraw the note: the maker, or any parent when a parent made it."""
+    member = member_of(user)
+    if member is None:
+        return False
+    return note.made_by_id == user.pk or (member.is_parent and note.made_by_parent)
 
 
 def answerers(note):
@@ -99,7 +102,7 @@ def edit_note(actor, note, *, text, category, private, deadline, now):
     member = _member(actor)
     with transaction.atomic():
         note = _lock(note)
-        if not _may_change(actor, member, note):
+        if not may_change(actor, note):
             raise NotAllowed("Vous ne pouvez pas modifier cette note.")
         if note.withdrawn_at is not None:
             raise NotAllowed("Cette note est retirée.")
@@ -132,7 +135,7 @@ def withdraw_note(actor, note, *, now):
     member = _member(actor)
     with transaction.atomic():
         note = _lock(note)
-        if not _may_change(actor, member, note):
+        if not may_change(actor, note):
             raise NotAllowed("Vous ne pouvez pas retirer cette note.")
         if note.withdrawn_at is not None:
             raise NotAllowed("Cette note est déjà retirée.")

@@ -133,3 +133,48 @@ def test_answer_post_and_edit_flow(fam, client):
     note.refresh_from_db()
     assert note.status == "fait"
     assert "Bravo" in client.get(url(note)).content.decode()
+
+
+def test_non_maker_post_to_edit_is_403_even_with_invalid_data(fam, client):
+    note = make_note(fam.lea, fam.lea, fam.achats)
+    client_for(client, fam.zoe)
+    r = client.post(url(note, "modifier/"), {"text": "", "category": fam.achats.pk})
+    assert r.status_code == 403 and "Vous ne pouvez pas modifier" in r.content.decode()
+    assert client.get(url(note, "modifier/")).status_code == 403
+
+
+def test_answered_note_edit_is_403(fam, client):
+    note = post_note(fam.lea.account, kid=fam.lea, text="Un mot", category=fam.achats, private=False,
+                     deadline=None, now=timezone.now())
+    answer_note(fam.papa.account, note, status="accepte", comment="", now=timezone.now())
+    client_for(client, fam.lea)
+    assert client.post(url(note, "modifier/"), {"text": "", "category": fam.achats.pk}).status_code == 403
+
+
+def test_text_is_escaped(fam, client):
+    note = make_note(fam.lea, fam.lea, fam.achats, text="<script>alert(1)</script>")
+    client_for(client, fam.lea)
+    for page in ("/", url(note)):
+        html = client.get(page).content.decode()
+        assert "<script>alert(1)</script>" not in html and "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+
+
+def test_system_event_shows_babillard(fam, client):
+    from board.models import Event, EventKind
+
+    note = make_note(fam.lea, fam.lea, fam.achats)
+    Event.objects.create(note=note, kind=EventKind.ECHU, actor=None, at=timezone.now())
+    client_for(client, fam.lea)
+    html = client.get(url(note)).content.decode()
+    assert "Babillard," in html and "Quelqu'un" not in html and "Quelqu&#x27;un" not in html
+
+
+def test_too_long_text_is_french(fam, client):
+    client_for(client, fam.lea)
+    r = client.post("/notes/nouvelle/", {"text": "x" * 2001, "category": fam.achats.pk})
+    assert r.status_code == 200 and "trop long" in r.content.decode()
+
+
+def test_kid_select_placeholder(fam, client):
+    client_for(client, fam.papa)
+    assert "Choisir un enfant" in client.get("/notes/nouvelle/").content.decode()
