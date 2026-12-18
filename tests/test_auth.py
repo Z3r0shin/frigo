@@ -49,18 +49,32 @@ def test_password_rule_messages_are_french():
 
 
 def test_lockout_by_username(client, family):
+    # Four failures do not lock: the right password still signs in.
+    for _ in range(4):
+        sign_in(client, "léa", "mauvais")
+    assert sign_in(client, "léa").status_code == 302
+    client.post(reverse("logout"))
+
+    # Five failures lock, even with the right password.
     for _ in range(5):
         sign_in(client, "léa", "mauvais")
     locked = sign_in(client, "léa")
-    assert "Compte bloqué" in locked.content.decode()
+    page = locked.content.decode()
+    assert "Compte bloqué" in page and "Un parent peut le débloquer" in page
     assert "_auth_user_id" not in client.session
 
+    # Another username from the same client is not affected.
     assert sign_in(client, "zoé").status_code == 302
-
     client.post(reverse("logout"))
-    past = timezone.now() - timedelta(minutes=16)
-    AccessAttempt.objects.update(attempt_time=past)
-    AccessFailureLog.objects.update(attempt_time=past)
+
+    def move_back(minutes):
+        past = timezone.now() - timedelta(minutes=minutes)
+        AccessAttempt.objects.update(attempt_time=past)
+        AccessFailureLog.objects.update(attempt_time=past)
+
+    move_back(14)
+    assert "Compte bloqué" in sign_in(client, "léa").content.decode()
+    move_back(16)
     assert sign_in(client, "léa").status_code == 302
 
 
@@ -73,8 +87,13 @@ def test_signout_deletes_device_subscription(client, family):
     make_subscription(family.lea.account, "https://push/phone")
     make_subscription(family.lea.account, "https://push/tablet")
     sign_in(client, "léa")
-    client.post(reverse("logout"), {"push_endpoint": "https://push/phone"})
-    assert list(PushSubscription.objects.values_list("endpoint", flat=True)) == ["https://push/tablet"]
+    make_subscription(family.zoe.account, "https://push/zoe-phone")
+    response = client.post(reverse("logout"), {"push_endpoint": "https://push/phone"})
+    assert response.status_code == 302 and response["Location"] == "/connexion/"
+    assert set(PushSubscription.objects.values_list("endpoint", flat=True)) == {
+        "https://push/tablet",
+        "https://push/zoe-phone",
+    }
     assert "_auth_user_id" not in client.session
 
 
@@ -98,6 +117,7 @@ def test_passkey_pages_render(client, family):
     page = client.get(reverse("login")).content.decode()
     assert "passkey-verification-placeholder" in page
     assert "Se connecter avec l'empreinte ou Windows Hello" in page
+    assert reverse("otp_webauthn:credential-authentication-begin") in page
     for _ in range(5):
         sign_in(client, "inès", "mauvais")
     assert "Compte bloqué" in sign_in(client, "inès").content.decode()
@@ -106,14 +126,17 @@ def test_passkey_pages_render(client, family):
     account = client.get(reverse("account")).content.decode()
     assert "passkey-registration-placeholder" in account
     assert "Ajouter cet appareil" in account
+    assert reverse("otp_webauthn:credential-registration-begin") in account
     assert "Activer les notifications sur cet appareil" in account
 
 
 def test_anonymous_cannot_register_passkey(client, family):
-    register = client.post(reverse("otp_webauthn:credential-registration-begin"))
-    assert register.status_code == 302 and register["Location"].startswith("/connexion/")
+    for name in ("credential-registration-begin", "credential-registration-complete"):
+        response = client.post(reverse(f"otp_webauthn:{name}"))
+        assert response.status_code == 302 and response["Location"].startswith("/connexion/")
     login = client.post(reverse("otp_webauthn:credential-authentication-begin"))
-    assert login.status_code != 302
+    assert login.status_code == 200
+    assert login.json()["challenge"]
     assert client.get(reverse("otp_webauthn:js-i18n-catalog")).status_code == 200
 
 
