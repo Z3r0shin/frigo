@@ -3,6 +3,20 @@ from django.utils import timezone
 
 MONTHS = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
 DAYS = ("lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim.")  # indexed by date.weekday()
+FULL_DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+FULL_MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+               "novembre", "décembre")
+
+
+def qc_day(d):
+    """« vendredi 25 », or « vendredi 2 janvier » outside the current month."""
+    if d is None:
+        return ""
+    today = timezone.localdate()
+    text = f"{FULL_DAYS[d.weekday()]} {d.day}"
+    if (d.year, d.month) != (today.year, today.month):
+        text += f" {FULL_MONTHS[d.month - 1]}"
+    return text
 
 
 def qc_datetime(dt):

@@ -1,12 +1,25 @@
 {% extends "board/base.html" %}
+{% load qc %}
 {% block content %}
-<p><a class="button" href="{% url 'note-new' %}">Nouvelle note</a></p>
 <section>
-  <h2>En attente</h2>
-  {% for note in en_attente %}{% include "board/_card.html" %}{% empty %}<p class="empty">Rien en attente.</p>{% endfor %}
+  <h2 class="section-title">En attente</h2>
+  {% regroup en_attente|dictsort:"kid.pk" by kid as groups %}
+  {% for g in groups %}
+  <div class="kid-group" style="{{ g.grouper|dot_style }}">
+    <h3 class="kid-label">{{ g.grouper.name }}</h3>
+    <div class="notes">{% for note in g.list %}{% include "board/_card.html" %}{% endfor %}</div>
+  </div>
+  {% empty %}<p class="empty">Rien en attente.</p>{% endfor %}
 </section>
 <section>
-  <h2>Récemment modifiés</h2>
-  {% for note in recents %}{% include "board/_card.html" %}{% empty %}<p class="empty">Rien de récent.</p>{% endfor %}
+  <h2 class="section-title">Récemment modifiés</h2>
+  {% regroup recents|dictsort:"kid.pk" by kid as groups %}
+  {% for g in groups %}
+  <div class="kid-group" style="{{ g.grouper|dot_style }}">
+    <h3 class="kid-label">{{ g.grouper.name }}</h3>
+    <div class="notes">{% for note in g.list %}{% include "board/_card.html" %}{% endfor %}</div>
+  </div>
+  {% empty %}<p class="empty">Rien de récent.</p>{% endfor %}
 </section>
+<a class="fab" href="{% url 'note-new' %}" aria-label="Nouvelle note"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></a>
 {% endblock %}

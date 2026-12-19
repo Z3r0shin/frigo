@@ -23,6 +23,23 @@
     return out;
   }
 
+  // Theme switch: system, light or dark, remembered on this device.
+  (function () {
+    var buttons = document.querySelectorAll("[data-theme-choice]");
+    function current() { return document.documentElement.dataset.theme || "system"; }
+    function mark() { buttons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.themeChoice === current())); }); }
+    buttons.forEach(function (b) {
+      b.addEventListener("click", function () {
+        var choice = b.dataset.themeChoice;
+        if (choice === "system") delete document.documentElement.dataset.theme;
+        else document.documentElement.dataset.theme = choice;
+        try { if (choice === "system") localStorage.removeItem("theme"); else localStorage.setItem("theme", choice); } catch (e) {}
+        mark();
+      });
+    });
+    mark();
+  })();
+
   // The passkey library names no device and does not redraw the list: reload once a device is added.
   document.addEventListener("otp_webauthn.register_complete", function () { window.location.reload(); });
 

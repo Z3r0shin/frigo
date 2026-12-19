@@ -2,19 +2,24 @@
 {% load qc %}
 {% block title %}Note{% endblock %}
 {% block content %}
-{% include "board/_card.html" %}
-{% if note.can_edit %}<p><a class="button" href="{% url 'note-edit' note.public_id %}">Modifier</a></p>{% endif %}
-{% if note.can_withdraw %}
-<form method="post" action="{% url 'note-withdraw' note.public_id %}">
-  {% csrf_token %}
-  <button type="submit">Retirer la note</button>
-</form>
+<p class="back"><a href="/">← Babillard</a></p>
+<div class="note-single">{% include "board/_card.html" %}</div>
+{% if note.can_answer %}{% include "board/_answer_form.html" %}{% endif %}
+{% if note.can_edit or note.can_withdraw %}
+<div class="actions">
+  {% if note.can_edit %}<a class="btn btn-secondary" href="{% url 'note-edit' note.public_id %}">Modifier</a>{% endif %}
+  {% if note.can_withdraw %}
+  <form method="post" action="{% url 'note-withdraw' note.public_id %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-ghost">Retirer la note</button>
+  </form>
+  {% endif %}
+</div>
 {% endif %}
-<h2>Historique</h2>
-<ul class="history">
+<h2 class="section-title">Historique de la note</h2>
+<ol class="timeline">
   {% for line in note.history %}
-  <li>{{ line.what }} — {{ line.who }}, {{ line.at|qc_datetime }}{% if line.comment %} : « {{ line.comment }} »{% endif %}</li>
+  <li><strong>{{ line.what }}</strong> — {{ line.who }} <span class="muted">· {{ line.at|qc_datetime }}</span>{% if line.comment %}<br>« {{ line.comment }} »{% endif %}</li>
   {% endfor %}
-</ul>
-<p><a href="/">Retour au babillard</a></p>
+</ol>
 {% endblock %}

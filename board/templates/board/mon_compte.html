@@ -2,7 +2,19 @@
 {% load otp_webauthn qc %}
 {% block title %}Mon compte{% endblock %}
 {% block content %}
-<h1>Mon compte</h1>
+<h1>{{ user.member.name|default:user.get_username }}</h1>
+
+<nav class="menu-list" aria-label="Mon compte">
+  {% if user.member.role == "parent" %}
+  <a href="/reglages/"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>Réglages</a>
+  {% if user.is_staff %}<a href="{% url 'admin:index' %}"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>Administration</a>{% endif %}
+  {% endif %}
+  <form method="post" action="{% url 'logout' %}">
+    {% csrf_token %}
+    <input type="hidden" name="push_endpoint" value="">
+    <button type="submit"><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg>Se déconnecter</button>
+  </form>
+</nav>
 
 <section>
   <h2>Notifications</h2>

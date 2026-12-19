@@ -1,8 +1,13 @@
-"""Fill a PREVIEW database with a made-up family and notes in every state, for looking at the screens.
+"""Fill a PREVIEW database with a family and notes in every state, for looking at the screens.
 
 Debug mode only: it refuses to run against a production database. Run it through tools/preview.sh.
-Sign in as papa, maman, léa, zoé or inès, password Abcdef1! (Théo has no account).
+The family is made up unless a JSON file names it (FRIDGE_PREVIEW_FAMILY, default
+~/.local/share/frigo-preview/family.json, kept outside the repository):
+  {"parents": [{"username": "papa", "name": "Papa", "color": "#688b23"}, ...],
+   "kids":    [{"username": "léa", "name": "Léa", "color": "#e2c71d", "shades": {"new": "#e2c71d", "no": "#AA9B65", "done": "#F1DB7D", "yes": "#EED669"}}, {"username": null, "name": "Théo", ...}]}
+Every account's password is Abcdef1!
 """
+import json
 import os
 import sys
 from datetime import timedelta
@@ -16,6 +21,7 @@ import django  # noqa: E402
 django.setup()
 
 from django.conf import settings  # noqa: E402
+from django.contrib.auth import get_user_model  # noqa: E402
 from django.utils import timezone  # noqa: E402
 
 if not settings.DEBUG:
@@ -23,35 +29,86 @@ if not settings.DEBUG:
 
 from board import deadlines  # noqa: E402
 from board.actions import answer_note, post_note, withdraw_note  # noqa: E402
-from board.models import Member  # noqa: E402
-from tests.factories import make_family  # noqa: E402
+from board.models import Category, Member, Role  # noqa: E402
+
+PASSWORD = "Abcdef1!"
+MADE_UP = {
+    "parents": [
+        {"username": "papa", "name": "Papa", "color": "#688b23"},
+        {"username": "maman", "name": "Maman", "color": "#6a34cb"},
+    ],
+    "kids": [
+        {"username": "léa", "name": "Léa", "color": "#e2c71d", "shades": {"new": "#e2c71d", "no": "#AA9B65", "done": "#F1DB7D", "yes": "#EED669"}},
+        {"username": "zoé", "name": "Zoé", "color": "#bc1383", "shades": {"new": "#bc1383", "no": "#9C6481", "done": "#DA7BAF", "yes": "#EC41B3"}},
+        {"username": "inès", "name": "Inès", "color": "#260bdf", "shades": {"new": "#260bdf", "no": "#7259A7", "done": "#9169EE", "yes": "#7763F8"}},
+        {"username": None, "name": "Théo", "color": "#33becc", "shades": {"new": "#33becc", "no": "#70999E", "done": "#7DD0DA", "yes": "#58CBD5"}},
+    ],
+}
 
 if Member.objects.exists():
-    sys.exit("demo_data: this database already has members; delete the preview data folder to start over.")
+    sys.exit("demo_data: this database already has members; run tools/preview.sh reset to start over.")
 
-f = make_family()
+family_file = Path(os.environ.get("FRIDGE_PREVIEW_FAMILY", Path.home() / ".local/share/frigo-preview/family.json"))
+family = json.loads(family_file.read_text("utf-8")) if family_file.is_file() else MADE_UP
+
+
+def member(entry, role):
+    account = None
+    if entry.get("username"):
+        account = get_user_model().objects.create_user(username=entry["username"], password=PASSWORD)
+    return Member.objects.create(name=entry["name"], role=role, color=entry.get("color", ""),
+                                 shades=entry.get("shades", {}), account=account)
+
+
+parents = [member(e, Role.PARENT) for e in family["parents"]]
+kids = [member(e, Role.KID) for e in family["kids"]]
+p1, p2 = parents[0], parents[-1]
+achats = Category.objects.create(name="Achats", order=0)
+ecole = Category.objects.create(name="École", order=1)
+activites = Category.objects.create(name="Activités", order=2)
+
 now = timezone.now()
 today = timezone.localtime(now).date()
 past = now - timedelta(days=3)
 
 
-def post(actor, kid, text, category, private=False, deadline=None, at=now):
-    return post_note(actor.account, kid=kid, text=text, category=category, private=private, deadline=deadline, now=at)
+def post(by, kid, text, category, private=False, deadline=None, at=now):
+    return post_note(by.account, kid=kid, text=text, category=category, private=private, deadline=deadline, now=at)
 
 
-post(f.lea, f.lea, "J'ai besoin de nouveaux bas noirs longs", f.achats)
-post(f.zoe, f.zoe, "Il me faut des bottes d'hiver", f.achats, deadline=today + timedelta(days=5))
-signer = post(f.ines, f.ines, "Signer ma dictée", f.ecole, private=True, deadline=today + timedelta(days=1))
-answer_note(f.papa.account, signer, status="accepte", comment="Je la signe ce soir.", now=now)
-cours = post(f.lea, f.lea, "Je voudrais m'inscrire au cours de natation", f.activites)
-answer_note(f.maman.account, cours, status="refuse", comment="Pas cette session, on en reparle en janvier.", now=now)
-chambre = post(f.papa, f.lea, "Ranger ta chambre", f.ecole)
-answer_note(f.lea.account, chambre, status="fait", comment="C'est fait !", now=now)
-post(f.maman, f.zoe, "Préparer ton sac de hockey pour samedi", f.activites, deadline=today + timedelta(days=2))
-post(f.papa, f.theo, "Rendez-vous chez le dentiste", f.ecole, deadline=today + timedelta(days=7))
-oubli = post(f.zoe, f.zoe, "Apporter des biscuits pour la classe", f.ecole, deadline=today - timedelta(days=1), at=past)
+def answer(by, note, status, comment=""):
+    answer_note(by.account, note, status=status, comment=comment, now=now)
+
+
+NEEDS = [
+    ("Il me faut des bottes d'hiver", achats), ("J'ai besoin d'une calculatrice", ecole),
+    ("Je voudrais m'inscrire au soccer", activites), ("Des nouveaux bas noirs longs", achats),
+    ("Signer ma dictée", ecole), ("Un cahier quadrillé", achats), ("Aller au cinéma avec mes amies", activites),
+    ("Une sortie au musée avec l'école", ecole), ("Des écouteurs", achats), ("Un cours de dessin", activites),
+]
+TASKS = ["Ranger ta chambre", "Vider le lave-vaisselle", "Sortir le recyclage", "Préparer ton sac pour demain"]
+
+for i, kid in enumerate(k for k in kids if k.account):
+    need = lambda j: NEEDS[(i * 3 + j) % len(NEEDS)]  # noqa: E731
+    text, cat = need(0)
+    post(kid, kid, text, cat, deadline=today + timedelta(days=2 + i))                          # Nouveau
+    text, cat = need(1)
+    answer(p1, post(kid, kid, text, cat, private=(i == 0)), "accepte", "D'accord, samedi.")    # Accepté
+    text, cat = need(2)
+    answer(p2, post(kid, kid, text, cat), "refuse", "Pas cette fois-ci.")                     # Refusé
+    answer(kid, post(p1, kid, TASKS[i % len(TASKS)], ecole), "fait", "C'est fait !")         # Fait, outline p1
+    post(p2, kid, TASKS[(i + 1) % len(TASKS)], ecole, deadline=today + timedelta(days=1))     # Nouveau, outline p2
+    post(kid, kid, "Apporter des biscuits pour la classe", ecole,
+         deadline=today - timedelta(days=1), at=past)                                          # Échu after the tick
+    if i == 1:
+        withdraw_note(kid.account, post(kid, kid, "Un nouveau sac à dos", achats), now=now)    # Retirée
+
+for kid in (k for k in kids if not k.account):
+    post(p1, kid, "Rendez-vous chez le dentiste", ecole, deadline=today + timedelta(days=6))  # Nouveau
+    answer(p1, post(p2, kid, "Des souliers neufs", achats), "accepte", "On y va dimanche.")   # Accepté
+    answer(p2, post(p1, kid, "Inscription au camp de jour", activites), "fait")               # Fait
+    answer(p1, post(p2, kid, "Une tablette", achats), "refuse", "Trop tôt.")                  # Refusé
+
 deadlines.run_tick(now)
-retiree = post(f.ines, f.ines, "Un nouveau cahier", f.achats)
-withdraw_note(f.ines.account, retiree, now=now)
-
-print("demo_data: family and notes created. Sign in as papa, maman, léa, zoé or inès, password Abcdef1!")
+names = ", ".join(m.account.username for m in parents + kids if m.account)
+print(f"demo_data: {len(parents) + len(kids)} members and their notes created. Sign in as {names}, password {PASSWORD}")

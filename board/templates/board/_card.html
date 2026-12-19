@@ -1,16 +1,28 @@
-{% load qc %}
-<article class="card{% if note.withdrawn_at %} withdrawn{% endif %} status-{{ note.status }}">
-  <p class="meta">
-    <a href="{% url 'note' note.public_id %}"><strong>{{ note.kid.name }}</strong></a>
-    · {{ note.category.name }}{% if note.private %} · privé{% endif %}{% if note.by_parent %} · de {{ note.maker_name }}{% endif %}
-  </p>
-  <p class="text">{{ note.text|linebreaksbr }}{% if note.deadline %} <span class="deadline">{{ note.deadline|qc_deadline }}</span>{% endif %}</p>
-  <p class="state">
-    {% if note.withdrawn_at %}Retirée
-    {% elif note.latest_answer %}{{ note.latest_answer.status }} — {{ note.latest_answer.who }}, {{ note.latest_answer.at|qc_datetime }}
-    {% if note.status == "echu" %}· Échu{% endif %}
-    {% else %}{{ note.get_status_display }}{% endif %}
-  </p>
+{% load qc %}{% with maker=note|maker_member %}
+<article class="note status-{{ note.status }}{% if note.withdrawn_at %} withdrawn{% endif %}{% if note.by_parent %} by-parent{% endif %}" style="{{ note|note_style }}">
+  <a class="note-link" href="{% url 'note' note.public_id %}" aria-label="Ouvrir la note de {{ note.kid.name }}"></a>
+  {% if note.by_parent %}<span class="by-tab"><span class="sr-only">de </span>{{ note.maker_name }}</span>{% endif %}
+  <header class="note-head">
+    <span class="who">{{ note.kid.name }}</span>
+    <span class="cat">{{ note.category.name }}</span>
+    {% if note.private %}<svg class="icon small" role="img" aria-label="privée"><use href="#i-lock"/></svg>{% endif %}
+  </header>
+  <p class="note-text">{{ note.text|linebreaksbr }}</p>
+  <footer class="note-foot">
+    {% if note.withdrawn_at %}
+      <span class="pill pill-retiree">Retirée</span>
+    {% else %}
+      <span class="pill pill-{{ note.status }}">
+        {% if note.status == "accepte" %}<svg class="icon small" aria-hidden="true"><use href="#i-check"/></svg>
+        {% elif note.status == "refuse" %}<svg class="icon small" aria-hidden="true"><use href="#i-x"/></svg>
+        {% elif note.status == "fait" %}<svg class="icon small" aria-hidden="true"><use href="#i-done"/></svg>
+        {% elif note.status == "echu" %}<svg class="icon small" aria-hidden="true"><use href="#i-alert"/></svg>
+        {% else %}<svg class="icon small" aria-hidden="true"><use href="#i-dot"/></svg>{% endif %}
+        {{ note.get_status_display }}{% if note.latest_answer and note.status != "echu" %} · {{ note.latest_answer.who }}{% endif %}
+      </span>
+    {% endif %}
+    {% if note.deadline %}<span class="due"><svg class="icon small" aria-hidden="true"><use href="#i-calendar"/></svg><span class="sr-only">pour </span>{{ note.deadline|qc_day }}</span>{% endif %}
+  </footer>
   {% if note.latest_answer.comment and not note.withdrawn_at %}<p class="comment">« {{ note.latest_answer.comment }} »</p>{% endif %}
-  {% if note.can_answer %}{% include "board/_answer_form.html" %}{% endif %}
 </article>
+{% endwith %}

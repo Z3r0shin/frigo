@@ -1,8 +1,11 @@
-<form method="post" action="{% url 'note-answer' note.public_id %}" class="answer">
+<form method="post" action="{% url 'note-answer' note.public_id %}" class="answer-panel">
   {% csrf_token %}
-  <select name="status" aria-label="Réponse">
-    {% for value, label in answer_form.fields.status.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-  </select>
-  <input type="text" name="comment" maxlength="1000" placeholder="Commentaire (facultatif)" aria-label="Commentaire">
-  <button type="submit">Répondre</button>
+  <h2 class="section-title">Répondre</h2>
+  <label for="answer-comment">Commentaire (facultatif)</label>
+  <textarea id="answer-comment" name="comment" maxlength="1000" rows="2"></textarea>
+  <div class="answer-buttons">
+    <button type="submit" name="status" value="accepte" class="btn btn-accepte"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Accepté</button>
+    <button type="submit" name="status" value="refuse" class="btn btn-refuse"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>Refusé</button>
+    <button type="submit" name="status" value="fait" class="btn btn-fait"><svg class="icon" aria-hidden="true"><use href="#i-done"/></svg>Fait</button>
+  </div>
 </form>

@@ -2,7 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 from django.utils import timezone
 
@@ -34,6 +34,12 @@ class Member(models.Model):
 
     name = models.CharField("nom", max_length=60)
     role = models.CharField("rôle", max_length=10, choices=Role.choices)
+    color = models.CharField(
+        "couleur", max_length=7, blank=True, default="",
+        validators=[RegexValidator(r"^#[0-9a-fA-F]{6}$", "Une couleur s'écrit #rrggbb.")],
+    )
+    # A kid's four note shades chosen by hand: {"new", "yes", "done", "no"} as #rrggbb. Missing ones are derived.
+    shades = models.JSONField("nuances", default=dict, blank=True)
     account = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         verbose_name="compte",

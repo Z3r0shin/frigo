@@ -2,35 +2,42 @@
 <html lang="fr-CA">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fbf7f0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1b1a19" media="(prefers-color-scheme: dark)">
   <title>{% block title %}Babillard familial{% endblock %}</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="{% static 'board/icons/icon-180.png' %}">
   <link rel="icon" type="image/png" sizes="192x192" href="{% static 'board/icons/icon-192.png' %}">
-  <link rel="stylesheet" href="{% static 'board/app.css' %}">
+  <link rel="preload" href="{% static 'board/fonts/nunito-latin-wght.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <script>try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
+  <link rel="stylesheet" href="{% static 'board/app.css' %}?v=spike11">
 </head>
-<body>
-  <header>
-    <a href="/" class="brand">Babillard familial</a>
-    {% if user.is_authenticated %}
-    <nav>
-      <a href="{% url 'board' %}">Babillard</a>
-      <a href="{% url 'bell' %}">Cloche <span id="bell-count" class="badge">{% unread_bell %}</span></a>
-      <a href="{% url 'history' %}">Historique</a>
-      <a href="{% url 'account' %}">Mon compte</a>
-      {% if user.member.role == "parent" %}<a href="/reglages/">Réglages</a>{% endif %}
-      {% if user.member.role == "parent" and user.is_staff %}<a href="{% url 'admin:index' %}">Administration</a>{% endif %}
-      <form method="post" action="{% url 'logout' %}">
-        {% csrf_token %}
-        <input type="hidden" name="push_endpoint" value="">
-        <button type="submit" class="link">Se déconnecter</button>
-      </form>
-    </nav>
-    {% endif %}
+<body class="{% if user.is_authenticated %}with-tabs{% endif %}">
+  {% include "board/_icons.html" %}
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand">Babillard familial</a>
+      <div class="theme-switch" role="group" aria-label="Thème">
+        <button type="button" data-theme-choice="system">Système</button>
+        <button type="button" data-theme-choice="light">Clair</button>
+        <button type="button" data-theme-choice="dark">Sombre</button>
+      </div>
+    </div>
   </header>
-  {% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
+  {% if messages %}<ul class="messages" role="status">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
   <main>{% block content %}{% endblock %}</main>
-  <script src="{% static 'board/push.js' %}" defer></script>
+  {% if user.is_authenticated %}
+  {% with n=request.resolver_match.url_name %}
+  <nav class="tabbar" aria-label="Navigation principale">
+    <a href="{% url 'board' %}"{% if n == 'board' %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-board"/></svg><span>Babillard</span></a>
+    <a href="{% url 'history' %}"{% if n == 'history' %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg><span>Historique</span></a>
+    <a href="{% url 'bell' %}"{% if n == 'bell' %} aria-current="page"{% endif %}><span class="icon-wrap"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>{% unread_bell as unread %}<span id="bell-count" class="badge{% if not unread %} zero{% endif %}" aria-label="non lues">{{ unread }}</span></span><span>Cloche</span></a>
+    <a href="{% url 'account' %}"{% if n == 'account' %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><span>Moi</span></a>
+  </nav>
+  {% endwith %}
+  {% endif %}
+  <script src="{% static 'board/push.js' %}?v=spike11" defer></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

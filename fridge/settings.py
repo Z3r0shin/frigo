@@ -24,7 +24,7 @@ FRIDGE_PUSH_CONTACT = os.environ.get("FRIDGE_PUSH_CONTACT", "")
 if not DEBUG and not FRIDGE_PUBLIC_HOST:
     raise ImproperlyConfigured("FRIDGE_PUBLIC_HOST is not set: production needs the public host name.")
 
-ALLOWED_HOSTS = ["localhost"] + ([FRIDGE_PUBLIC_HOST] if FRIDGE_PUBLIC_HOST else [])
+ALLOWED_HOSTS = ["localhost"] + (["127.0.0.1"] if DEBUG else []) + ([FRIDGE_PUBLIC_HOST] if FRIDGE_PUBLIC_HOST else [])
 if FRIDGE_PUBLIC_HOST:
     FRIDGE_PUBLIC_ORIGIN = f"https://{FRIDGE_PUBLIC_HOST}"
     CSRF_TRUSTED_ORIGINS = [FRIDGE_PUBLIC_ORIGIN]
