@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone as dt_timezone
 
 import pytest
@@ -40,7 +41,7 @@ def test_history_filters(fam, client):
     assert "Note de Zoé" in body and "Note refusée" not in body
 
     body = client.get("/historique/", {"statut": "retiree"}).content.decode()
-    assert "Note retirée" in body and 'class="card withdrawn' in body and "Note refusée" not in body
+    assert "Note retirée" in body and re.search(r'class="note [^"]*withdrawn', body) and "Note refusée" not in body
     assert refused and other and gone
 
 
@@ -140,13 +141,16 @@ def test_bell_pagination(fam, client):
 
 
 def test_header_links(fam, client):
+    # The tab bar is on every page; Réglages and Administration sit under « Moi », for parents only.
     login(client, fam.lea)
     body = client.get("/").content.decode()
-    for label in ("Cloche", "Babillard", "Historique", "Mon compte"):
-        assert label in body
-    assert "Réglages" not in body
-    assert "Administration" not in body and "/admin/" not in body
+    for label in ("Cloche", "Babillard", "Historique", "Moi"):
+        assert f"<span>{label}</span>" in body
+    kid_menu = client.get("/compte/").content.decode()
+    for page in (body, kid_menu):
+        assert "Réglages" not in page
+        assert "Administration" not in page and "/admin/" not in page
     login(client, fam.papa)
-    parent = client.get("/").content.decode()
-    assert "Réglages" in parent
-    assert 'href="/admin/">Administration</a>' in parent
+    parent = client.get("/compte/").content.decode()
+    assert 'href="/reglages/"' in parent
+    assert re.search(r'href="/admin/">.*?Administration</a>', parent)

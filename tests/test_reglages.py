@@ -40,7 +40,7 @@ ROUTES = [
     ("post", "/reglages/categories/"), ("post", "/reglages/categories/1/"),
     ("post", "/reglages/categories/1/actif/"),
     ("post", "/reglages/jetons/1/creer/"), ("post", "/reglages/jetons/1/revoquer/"),
-    ("post", "/reglages/debloquer/"),
+    ("post", "/reglages/debloquer/"), ("post", "/reglages/couleurs/1/"),
 ]
 
 
@@ -73,7 +73,7 @@ def test_inactive_account_not_listed_and_404(family, parent):
     acc = family.ines.account
     acc.is_active = False
     acc.save()
-    assert "Inès" not in parent.get(URL).content.decode()
+    assert "Inès" not in token_section(parent.get(URL))
     assert parent.post(f"/reglages/jetons/{acc.pk}/creer/").status_code == 404
     assert not Token.objects.exists()
     # a leftover token of a deactivated account can still be revoked
@@ -203,7 +203,7 @@ def test_token_created_shown_once_then_revoked(family, parent):
 
 def test_token_lists_only_member_accounts_and_refuses_others(family, parent):
     stray = get_user_model().objects.create_user(username="stray", password=PASSWORD)
-    html = parent.get(URL).content.decode()
+    html = token_section(parent.get(URL))
     assert "Léa" in html and "Théo" not in html and "stray" not in html
     assert parent.post(f"/reglages/jetons/{stray.pk}/creer/").status_code == 404
     assert parent.post("/reglages/jetons/99999/revoquer/").status_code == 404
@@ -247,3 +247,10 @@ def test_admin_registered_in_french(family):
     kid = Client()
     kid.force_login(family.lea.account)
     assert kid.get("/admin/").status_code in (302, 403)
+
+
+def token_section(response):
+    """The « Jetons d'accès » part of Réglages (the colours section lists every member, account or not)."""
+    html = response.content.decode()
+    start = html.index("<h2>Jetons d")
+    return html[start:html.index("<h2>Comptes verrouillés</h2>", start)]

@@ -7,3 +7,6 @@ from fridge.settings import *  # noqa: E402,F401,F403
 
 # An existing directory, so whitenoise does not warn about a missing one.
 STATIC_ROOT = BASE_DIR / "tests"
+
+# Plain static storage: tests run without collectstatic, so there is no manifest to read.
+STORAGES = {**STORAGES, "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}}  # noqa: F405

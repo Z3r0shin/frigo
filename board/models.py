@@ -1,3 +1,4 @@
+import re
 import uuid
 
 from django.conf import settings
@@ -29,6 +30,10 @@ class EventKind(models.TextChoices):
     WARNING_SENT = "warning_sent", "Rappel envoyé"
 
 
+COLOR_PATTERN = r"^#[0-9a-fA-F]{6}$"
+SHADE_KEYS = ("new", "yes", "done", "no")
+
+
 class Member(models.Model):
     """A person on the board. The youngest kid may have no account."""
 
@@ -36,7 +41,7 @@ class Member(models.Model):
     role = models.CharField("rôle", max_length=10, choices=Role.choices)
     color = models.CharField(
         "couleur", max_length=7, blank=True, default="",
-        validators=[RegexValidator(r"^#[0-9a-fA-F]{6}$", "Une couleur s'écrit #rrggbb.")],
+        validators=[RegexValidator(COLOR_PATTERN, "Une couleur s'écrit #rrggbb.")],
     )
     # A kid's four note shades chosen by hand: {"new", "yes", "done", "no"} as #rrggbb. Missing ones are derived.
     shades = models.JSONField("nuances", default=dict, blank=True)
@@ -59,6 +64,15 @@ class Member(models.Model):
     @property
     def is_parent(self):
         return self.role == Role.PARENT
+
+    def clean(self):
+        shades = self.shades
+        bad = not isinstance(shades, dict) or any(
+            key not in SHADE_KEYS or not isinstance(value, str) or not re.match(COLOR_PATTERN, value)
+            for key, value in shades.items()
+        )
+        if bad:
+            raise ValidationError({"shades": "Nuances : new, yes, done et no, chacune en #rrggbb."})
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)

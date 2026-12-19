@@ -18,6 +18,7 @@ urlpatterns = [
     path("reglages/categories/", views.category_add, name="category-add"),
     path("reglages/categories/<int:pk>/", views.category_edit, name="category-edit"),
     path("reglages/categories/<int:pk>/actif/", views.category_active, name="category-active"),
+    path("reglages/couleurs/<int:pk>/", views.member_colors, name="member-colors"),
     path("reglages/jetons/<int:pk>/creer/", views.token_create, name="token-create"),
     path("reglages/jetons/<int:pk>/revoquer/", views.token_revoke, name="token-revoke"),
     path("reglages/debloquer/", views.unlock, name="unlock"),

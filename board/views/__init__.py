@@ -15,6 +15,7 @@ from .settings import (  # noqa: F401
     category_active,
     category_add,
     category_edit,
+    member_colors,
     reglages,
     token_create,
     token_revoke,

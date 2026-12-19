@@ -156,6 +156,12 @@ label { font-weight: 700; font-size: .95rem; }
 input[type=text], input[type=password], input[type=date], input[type=email], select, textarea { font: inherit; width: 100%; min-height: 44px; padding: .55rem .75rem; margin: .3rem 0 .6rem; border: 2px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
 textarea { min-height: 4.5rem; }
 input[type=checkbox] { width: 22px; height: 22px; vertical-align: middle; }
+.palette { list-style: none; padding: 0; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+.color-form { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: .75rem 1rem; }
+.color-form h3 { margin: 0 0 .5rem; }
+.color-field { display: flex; align-items: center; gap: .6rem; min-height: 44px; flex-wrap: wrap; }
+input[type=color] { width: 44px; height: 44px; padding: 2px; border: 2px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.color-field .error { flex-basis: 100%; color: var(--no); font-weight: 700; }
 .errorlist { color: var(--no); list-style: none; padding: 0; margin: .2rem 0; font-weight: 700; }
 
 .menu-list { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; max-width: 32rem; }

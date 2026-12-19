@@ -12,8 +12,9 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 from rest_framework.authtoken.models import Token
 
+from board import colors
 from board.actions import NotAllowed
-from board.models import BoardSettings, Category, Member, member_of
+from board.models import COLOR_PATTERN, SHADE_KEYS, BoardSettings, Category, Member, member_of
 
 from .pages import forbidden
 
@@ -73,6 +74,38 @@ class CategoryForm(forms.Form):
         if taken.exists():
             raise forms.ValidationError("Une catégorie de ce nom existe déjà.")
         return name
+
+
+SHADE_LABELS = {"new": "Nouveau", "yes": "Accepté", "done": "Fait", "no": "Refusé et échu"}
+
+
+class MemberColorsForm(forms.Form):
+    """A member's colour and, for a kid, the four note shades. Every value is #rrggbb."""
+
+    color = forms.RegexField(regex=COLOR_PATTERN, label="Couleur", widget=forms.TextInput(attrs={"type": "color"}),
+                             error_messages={**MESSAGES, "invalid": "Une couleur s'écrit #rrggbb."})
+
+    def __init__(self, *args, member, **kwargs):
+        if not args and "initial" not in kwargs:
+            shades = colors.member_shades(member.color, member.shades)
+            kwargs["initial"] = {"color": member.color or shades["dot"], **{k: shades[k] for k in SHADE_KEYS}}
+        super().__init__(*args, **kwargs)
+        self.member = member
+        if not member.is_parent:
+            for key in SHADE_KEYS:
+                self.fields[key] = forms.RegexField(
+                    regex=COLOR_PATTERN, label=SHADE_LABELS[key], widget=forms.TextInput(attrs={"type": "color"}),
+                    error_messages={**MESSAGES, "invalid": "Une couleur s'écrit #rrggbb."},
+                )
+        for name, field in self.fields.items():
+            field.widget.attrs["id"] = f"color-{member.pk}-{name}"
+
+
+def save_member_colors(member, cleaned):
+    member.color = cleaned["color"].lower()
+    member.shades = {} if member.is_parent else {k: cleaned[k].lower() for k in SHADE_KEYS}
+    member.save(update_fields=["color", "shades"])
+    return member
 
 
 def locked_usernames():
@@ -141,8 +174,15 @@ def unlock_username(username):
     return False
 
 
-def _page(request, *, settings_form=None, add_form=None, bad_category=None, new_token=None):
+def _page(request, *, settings_form=None, add_form=None, bad_category=None, new_token=None, bad_colors=None):
     members = Member.objects.filter(account__is_active=True).select_related("account").order_by("name")
+    palette = []
+    for member in Member.objects.order_by("-role", "pk"):
+        if bad_colors is not None and bad_colors[0].pk == member.pk:
+            member.colors_form = bad_colors[1]
+        else:
+            member.colors_form = MemberColorsForm(member=member)
+        palette.append(member)
     tokens = {t.user_id for t in Token.objects.all()}
     categories = []
     for category in Category.objects.all():
@@ -160,6 +200,7 @@ def _page(request, *, settings_form=None, add_form=None, bad_category=None, new_
         "members": [(m, m.account_id in tokens) for m in members],
         "locked": locked_usernames(),
         "new_token": new_token,
+        "palette": palette,
     }
     return render(request, "board/reglages.html", ctx)
 
@@ -206,6 +247,18 @@ def category_active(request, pk):
     category = get_object_or_404(Category, pk=pk)
     set_category_active(category, bool(request.POST.get("active")))
     messages.success(request, "Catégorie réactivée." if category.active else "Catégorie retirée de la liste.")
+    return redirect("reglages")
+
+
+@parents_only
+@require_POST
+def member_colors(request, pk):
+    member = get_object_or_404(Member, pk=pk)
+    form = MemberColorsForm(request.POST, member=member)
+    if not form.is_valid():
+        return _page(request, bad_colors=(member, form))
+    save_member_colors(member, form.cleaned_data)
+    messages.success(request, f"Couleurs de {member.name} enregistrées.")
     return redirect("reglages")
 
 

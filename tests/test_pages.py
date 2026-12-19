@@ -58,14 +58,16 @@ def test_answer_form_only_for_answerer(fam, client):
                          private=False, deadline=None, now=NOW)
     marker = 'action="' + url(from_papa, "repondre/")
     marker2 = 'action="' + url(from_lea, "repondre/")
+    # Answers are given from the note page only; the board shows no answer form.
     client_for(client, fam.lea)
-    html = client.get("/").content.decode()
-    assert marker in html and marker2 not in html
+    assert marker not in client.get("/").content.decode()
+    assert marker in client.get(url(from_papa)).content.decode()
+    assert marker2 not in client.get(url(from_lea)).content.decode()
     client.logout()
     client_for(client, fam.papa)
-    html = client.get("/").content.decode()
-    assert marker not in html and marker2 in html
+    assert marker2 not in client.get("/").content.decode()
     assert marker2 in client.get(url(from_lea)).content.decode()
+    assert marker not in client.get(url(from_papa)).content.decode()
 
 
 def test_parent_form_has_kid_choice(fam, client):
@@ -82,10 +84,10 @@ def test_post_answer_flow(fam, client):
                      private=False, deadline=date(2026, 12, 19), now=NOW)
     answer_note(fam.papa.account, note, status="accepte", comment="Je la signe ce soir.", now=NOW)
     client_for(client, fam.ines)
-    html = client.get(url(note)).content.decode()
-    assert "Accepté — Papa, 17 déc. 19 h 42" in html
-    assert "pour sam. 19" in html
-    assert "Je la signe ce soir." in html
+    text = page_text(client.get(url(note)))
+    assert "Accepté — Papa · 17 déc. 19 h 42" in text
+    assert "pour samedi 19" in text  # « pour » is read by screen readers only
+    assert "Je la signe ce soir." in text
 
 
 def test_recent_window(fam):
@@ -165,8 +167,8 @@ def test_system_event_shows_babillard(fam, client):
     note = make_note(fam.lea, fam.lea, fam.achats)
     Event.objects.create(note=note, kind=EventKind.ECHU, actor=None, at=timezone.now())
     client_for(client, fam.lea)
-    html = client.get(url(note)).content.decode()
-    assert "Babillard," in html and "Quelqu'un" not in html and "Quelqu&#x27;un" not in html
+    text = page_text(client.get(url(note)))
+    assert "Babillard ·" in text and "Quelqu'un" not in text
 
 
 def test_too_long_text_is_french(fam, client):
@@ -178,3 +180,11 @@ def test_too_long_text_is_french(fam, client):
 def test_kid_select_placeholder(fam, client):
     client_for(client, fam.papa)
     assert "Choisir un enfant" in client.get("/notes/nouvelle/").content.decode()
+
+def page_text(response):
+    """The page's visible words, tags removed and spaces collapsed."""
+    from html import unescape
+
+    from django.utils.html import strip_tags
+
+    return " ".join(unescape(strip_tags(response.content.decode())).split())

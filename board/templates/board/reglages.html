@@ -22,6 +22,28 @@
 </section>
 
 <section>
+  <h2>Couleurs</h2>
+  <p>La couleur de chacun. Pour un enfant, ses notes prennent une nuance selon leur état.</p>
+  <ul class="palette">
+    {% for member in palette %}
+    <li>
+      <form method="post" action="{% url 'member-colors' member.pk %}" class="color-form">
+        {% csrf_token %}
+        <h3>{{ member.name }}</h3>
+        {% for field in member.colors_form %}
+        <span class="color-field">
+          {{ field }} <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {% for error in field.errors %}<span class="error">{{ error }}</span>{% endfor %}
+        </span>
+        {% endfor %}
+        <button type="submit">Enregistrer</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section>
   <h2>Catégories</h2>
   <p>Une catégorie n'est jamais supprimée : on la retire de la liste et les anciennes notes gardent son nom.</p>
   <ul>
