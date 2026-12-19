@@ -6,6 +6,11 @@ from .models import BoardSettings, Category, Member
 
 User = get_user_model()
 
+admin.site.site_header = "Babillard familial — administration"
+admin.site.site_title = "Administration du babillard"
+admin.site.index_title = "Comptes, membres et catégories"
+admin.site.site_url = "/"
+
 
 @admin.register(Member)
 class MemberAdmin(admin.ModelAdmin):

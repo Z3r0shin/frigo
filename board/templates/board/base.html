@@ -19,6 +19,7 @@
       <a href="{% url 'history' %}">Historique</a>
       <a href="{% url 'account' %}">Mon compte</a>
       {% if user.member.role == "parent" %}<a href="/reglages/">Réglages</a>{% endif %}
+      {% if user.member.role == "parent" and user.is_staff %}<a href="{% url 'admin:index' %}">Administration</a>{% endif %}
       <form method="post" action="{% url 'logout' %}">
         {% csrf_token %}
         <input type="hidden" name="push_endpoint" value="">

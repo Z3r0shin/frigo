@@ -145,5 +145,8 @@ def test_header_links(fam, client):
     for label in ("Cloche", "Babillard", "Historique", "Mon compte"):
         assert label in body
     assert "Réglages" not in body
+    assert "Administration" not in body and "/admin/" not in body
     login(client, fam.papa)
-    assert "Réglages" in client.get("/").content.decode()
+    parent = client.get("/").content.decode()
+    assert "Réglages" in parent
+    assert 'href="/admin/">Administration</a>' in parent
