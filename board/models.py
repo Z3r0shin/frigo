@@ -30,7 +30,7 @@ class EventKind(models.TextChoices):
     WARNING_SENT = "warning_sent", "Rappel envoyé"
 
 
-COLOR_PATTERN = r"^#[0-9a-fA-F]{6}$"
+COLOR_PATTERN = r"^#[0-9a-fA-F]{6}\Z"  # \Z, not $: $ also matches before a final newline
 SHADE_KEYS = ("new", "yes", "done", "no")
 
 
@@ -68,7 +68,7 @@ class Member(models.Model):
     def clean(self):
         shades = self.shades
         bad = not isinstance(shades, dict) or any(
-            key not in SHADE_KEYS or not isinstance(value, str) or not re.match(COLOR_PATTERN, value)
+            key not in SHADE_KEYS or not isinstance(value, str) or not re.fullmatch(COLOR_PATTERN, value)
             for key, value in shades.items()
         )
         if bad:

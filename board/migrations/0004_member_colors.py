@@ -14,7 +14,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='member',
             name='color',
-            field=models.CharField(blank=True, default='', max_length=7, validators=[django.core.validators.RegexValidator('^#[0-9a-fA-F]{6}$', "Une couleur s'écrit #rrggbb.")], verbose_name='couleur'),
+            field=models.CharField(blank=True, default='', max_length=7, validators=[django.core.validators.RegexValidator('^#[0-9a-fA-F]{6}\\Z', "Une couleur s'écrit #rrggbb.")], verbose_name='couleur'),
         ),
         migrations.AddField(
             model_name='member',

@@ -215,3 +215,30 @@ def test_production_static_files_have_hashed_names():
     import fridge.settings as prod
 
     assert prod.STORAGES["staticfiles"]["BACKEND"] == "whitenoise.storage.CompressedManifestStaticFilesStorage"
+
+
+def test_colour_with_a_trailing_newline_is_refused(family):
+    family.lea.shades = {"yes": "#abcdef\n"}
+    with pytest.raises(ValidationError):
+        family.lea.full_clean()
+    family.lea.shades = {}
+    family.lea.color = "#abcdef\n"
+    with pytest.raises(ValidationError):
+        family.lea.full_clean()
+
+
+def test_odd_stored_shades_do_not_break_the_board(family, parent):
+    Member.objects.filter(pk=family.lea.pk).update(shades=["#ffffff"], color="garbage")
+    make_note(family.lea, family.papa, family.achats, text="Bain")
+    html = parent.get("/").content.decode()
+    assert "garbage" not in html and "Bain" in html
+
+
+@pytest.mark.parametrize("data", [
+    [], {"parents": {}}, {"kids": ["léa"]},
+    {"kids": [{"username": "léa", "color": None}]},
+    {"kids": [{"username": "léa", "color": "#e2c71d", "shades": {"yes": 3}}]},
+])
+def test_set_colors_bad_shapes_are_reported(family, tmp_path, data):
+    with pytest.raises(CommandError):
+        call_command("set_colors", _write(tmp_path, data))

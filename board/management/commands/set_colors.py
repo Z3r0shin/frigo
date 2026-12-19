@@ -23,14 +23,21 @@ class Command(BaseCommand):
                 data = json.load(handle)
         except (OSError, ValueError) as error:
             raise CommandError(f"Cannot read {path}: {error}") from error
-        entries = list(data.get("parents", [])) + list(data.get("kids", []))
+        groups = [data.get("parents", []), data.get("kids", [])] if isinstance(data, dict) else None
+        if groups is None or not all(isinstance(g, list) and all(isinstance(e, dict) for e in g) for g in groups):
+            raise CommandError("Expected {\"parents\": [{...}], \"kids\": [{...}]}; nothing was saved.")
+        entries = groups[0] + groups[1]
         with transaction.atomic():
             for entry in entries:
                 member = self._find(entry)
-                member.color = entry.get("color", member.color).lower()
-                if "shades" in entry:
-                    shades = entry["shades"]
-                    member.shades = {k: v.lower() for k, v in shades.items()} if isinstance(shades, dict) else shades
+                color = entry.get("color", member.color)
+                shades = entry.get("shades", member.shades)
+                if not isinstance(color, str) or not isinstance(shades, dict) or not all(
+                    isinstance(v, str) for v in shades.values()
+                ):
+                    raise CommandError(f"{member.name}: colour and shades must be text; nothing was saved.")
+                member.color = color.lower()
+                member.shades = {k: v.lower() for k, v in shades.items()}
                 try:
                     member.full_clean()
                 except ValidationError as error:

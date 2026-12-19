@@ -9,7 +9,7 @@ import re
 INK = "#1f1b16"
 WHITE = "#ffffff"
 PAPER = "#fbf7f0"
-HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+HEX = re.compile(r"^#[0-9a-fA-F]{6}\Z")
 
 
 def _rgb(hex_color):
@@ -44,11 +44,13 @@ def text_on(background):
 
 def member_shades(member_color, chosen):
     """The member's chosen shades where given, derived ones for the rest; text colour picked for readability."""
+    member_color = member_color if isinstance(member_color, str) and HEX.match(member_color) else ""
+    chosen = chosen if isinstance(chosen, dict) else {}
     derived = shades(member_color)
     out = dict(derived)
     for key in ("new", "yes", "done", "no"):
-        value = (chosen or {}).get(key)
-        if value and HEX.match(value):
+        value = chosen.get(key)
+        if isinstance(value, str) and HEX.match(value):
             out[key] = value.lower()
     out["dot"] = (member_color or out["new"]).lower()
     for key in ("new", "yes", "done", "no"):
@@ -59,7 +61,7 @@ def member_shades(member_color, chosen):
 
 def shades(hex_color):
     """The four note shades, the dot, and the text colour for the strongest shade."""
-    hex_color = hex_color if hex_color and HEX.match(hex_color) else "#4a7bd0"
+    hex_color = hex_color if isinstance(hex_color, str) and HEX.match(hex_color) else "#4a7bd0"
     yes = hex_color.lower()
     return {
         "new": _shade(yes, 0.85, 0.74),
@@ -78,7 +80,7 @@ def ring(hex_color):
     When neither light nor dark letters reach 4.5 on the exact colour, the tab alone is darkened until light
     letters do; the outline keeps the exact colour.
     """
-    hex_color = (hex_color if hex_color and HEX.match(hex_color) else "#4a5568").lower()
+    hex_color = (hex_color if isinstance(hex_color, str) and HEX.match(hex_color) else "#4a5568").lower()
     tab = hex_color
     h, lightness, s = colorsys.rgb_to_hls(*_rgb(hex_color))
     while max(contrast(PAPER, tab), contrast(INK, tab)) < 4.5 and lightness > 0.05:
