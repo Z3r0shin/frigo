@@ -71,11 +71,19 @@ Tailscale's proxy sets itself; that is safe only because nothing but that proxy 
 
        python manage.py createsuperuser
 
-   Choose a user name that is not the person's first name, and a password of at least 8 characters with an
-   uppercase letter, a lowercase letter, a digit and a special character.
+   Choose a password of at least 8 characters with an uppercase letter, a lowercase letter, a digit and a special
+   character. A first name is fine as the user name: the sign-in lockout counts user name and address together.
 2. Sign in at `https://<funnel-host>/admin/` with it, then create the members and the other accounts
-   there (parents and kids), again with user names that are not first names. A member without an account
-   (the youngest) is created as a member only.
+   there (parents and kids). A member without an account (the youngest) is created as a member only.
+3. Give each member a colour, and each kid four shades (Nouveau, Accepté, Fait, Refusé et échu), in
+   « Moi » → « Réglages » → « Couleurs ». For the whole family at once, upload a file shaped like
+
+       {"parents": [{"username": "…", "color": "#rrggbb"}],
+        "kids": [{"username": "…", "color": "#rrggbb",
+                  "shades": {"new": "#rrggbb", "yes": "#rrggbb", "done": "#rrggbb", "no": "#rrggbb"}}]}
+
+   (a kid without an account: `"name"` instead of `"username"`), run `python manage.py set_colors <file>` in the
+   `web` container, and delete the file. It saves all or nothing.
 
 ## 6. Add the board to an iPhone's Home Screen
 
