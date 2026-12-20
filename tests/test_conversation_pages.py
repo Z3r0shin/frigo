@@ -226,3 +226,12 @@ def test_maker_opening_own_note_is_not_seen(fam):
     assert not Event.objects.filter(kind=EventKind.SEEN).exists()
     client(fam.maman).get(url(note))
     assert Event.objects.filter(kind=EventKind.SEEN, actor=fam.maman.account).count() == 1
+
+
+def test_reask_form_open_hides_the_comment_box(fam):
+    note = parent_note_refused(fam)
+    response = client(fam.papa).post(url(note, "redemander/"), {"comment": "encore", "text": "", "deadline": ""})
+    html = response.content.decode()
+    assert url(note, "redemander/") in html and url(note, "commenter/") not in html
+    page = client(fam.papa).get(url(note)).content.decode()
+    assert 'class="comment-form"' in page and 'data-hide-when-reask' in page

@@ -245,3 +245,4 @@ form > button.tick { width: 36px; }
 details.reask[open] { flex-basis: 100%; }
 .check-text, .shop-text { min-width: 0; overflow-wrap: anywhere; }
 .has-checklist .note-items { display: none; }
+.comment-form[hidden] { display: none; }

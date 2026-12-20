@@ -88,8 +88,8 @@
   {% endfor %}
 </ol>
 
-{% if note.can_comment %}
-<form method="post" action="{% url 'note-comment' note.public_id %}" class="comment-form">
+{% if note.can_comment and where != "reask" %}
+<form method="post" action="{% url 'note-comment' note.public_id %}" class="comment-form" data-hide-when-reask>
   {% csrf_token %}
   {% if where == "comment" and error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
   <label for="comment-text" class="sr-only">Écrire un commentaire</label>

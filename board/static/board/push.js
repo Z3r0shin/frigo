@@ -125,3 +125,13 @@
   pour.addEventListener("change", sync);
   sync();
 })();
+
+// While « Redemander » is open, its reason is the comment: hide the ordinary comment box so the page asks once.
+(function () {
+  var reask = document.querySelector("details.reask");
+  var box = document.querySelector("[data-hide-when-reask]");
+  if (!reask || !box) return;
+  function sync() { box.hidden = reask.open; }
+  reask.addEventListener("toggle", sync);
+  sync();
+})();
