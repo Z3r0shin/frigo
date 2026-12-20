@@ -28,6 +28,7 @@ if not settings.DEBUG:
     sys.exit("demo_data: refusing to run outside debug mode (FRIDGE_DEBUG=1).")
 
 from board import deadlines  # noqa: E402
+from board.actions import comment_note, mark_seen, reask_note, tick_item  # noqa: E402
 from board.actions import answer_note, post_note, withdraw_note  # noqa: E402
 from board.models import Category, Member, Role  # noqa: E402
 
@@ -63,7 +64,7 @@ def member(entry, role):
 parents = [member(e, Role.PARENT) for e in family["parents"]]
 kids = [member(e, Role.KID) for e in family["kids"]]
 p1, p2 = parents[0], parents[-1]
-achats = Category.objects.create(name="Achats", order=0)
+achats = Category.objects.create(name="Achats", order=0, on_list=True)
 ecole = Category.objects.create(name="École", order=1)
 activites = Category.objects.create(name="Activités", order=2)
 
@@ -72,8 +73,9 @@ today = timezone.localtime(now).date()
 past = now - timedelta(days=3)
 
 
-def post(by, kid, text, category, private=False, deadline=None, at=now):
-    return post_note(by.account, recipient=kid, text=text, category=category, private=private, deadline=deadline, now=at)
+def post(by, kid, text, category, private=False, deadline=None, at=now, is_list=False):
+    return post_note(by.account, recipient=kid, text=text, category=category, private=private, deadline=deadline,
+                     now=at, is_list=is_list)
 
 
 def answer(by, note, status, comment=""):
@@ -108,6 +110,23 @@ for kid in (k for k in kids if not k.account):
     answer(p1, post(p2, kid, "Des souliers neufs", achats), "accepte", "On y va dimanche.")   # Accepté
     answer(p2, post(p1, kid, "Inscription au camp de jour", activites), "fait")               # Fait
     answer(p1, post(p2, kid, "Une tablette", achats), "refuse", "Trop tôt.")                  # Refusé
+
+# v.0.6: a refusal talked over, a list of chores, a shopping list, a note between the parents.
+first = next(k for k in kids if k.account)
+second = [k for k in kids if k.account][1]
+talk = post(p1, first, "Ranger ta chambre avant le souper", ecole)
+mark_seen(first.account, talk, now=now)
+answer(first, talk, "refuse", "J'ai un examen demain")
+comment_note(p1.account, talk, text="Après ton examen alors ?", now=now)
+chores = post(p2, second, "Vider le lave-vaisselle\nSortir les poubelles\nNourrir le chat", ecole, is_list=True)
+answer(second, chores, "accepte")
+tick_item(second.account, chores.items.first(), True, now=now)
+school = post(first, first, "Crayons de couleur\nCahier ligné\nGomme", achats, is_list=True)
+answer(p2, school, "accepte", "Je passe au magasin demain.")
+asked = post(second, second, "Une nouvelle console", achats)
+answer(p1, asked, "refuse", "")
+reask_note(second.account, asked, comment="Je vais payer la moitié avec mes sous", now=now)
+post(p1, p2, "Appeler le garage pour les pneus", achats, deadline=today + timedelta(days=3))
 
 deadlines.run_tick(now)
 names = ", ".join(m.account.username for m in parents + kids if m.account)

@@ -3,8 +3,65 @@
 {% block title %}Note{% endblock %}
 {% block content %}
 <p class="back"><a href="/">← Babillard</a></p>
-<div class="note-single">{% include "board/_card.html" %}</div>
+<div class="note-single{% if note.item_list and note.can_tick %} has-checklist{% endif %}">{% include "board/_card.html" %}</div>
+
+{% if note.item_list and note.can_tick %}
+<section class="checklist" aria-label="Éléments de la liste">
+  {% for item in note.item_list %}
+  <form method="post" action="{% url 'item-tick' item.pk %}" class="check-row">
+    {% csrf_token %}
+    <input type="hidden" name="done" value="{% if item.done_at %}0{% else %}1{% endif %}">
+    <button type="submit" class="tick{% if item.done_at %} done{% endif %}" aria-pressed="{% if item.done_at %}true{% else %}false{% endif %}">
+      <svg class="icon small" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">{% if item.done_at %}Décocher{% else %}Cocher{% endif %}</span>
+    </button>
+    <span class="check-text{% if item.done_at %} done{% endif %}">{{ item.text }}</span>
+  </form>
+  {% endfor %}
+</section>
+{% endif %}
+
 {% if note.can_answer %}{% include "board/_answer_form.html" %}{% endif %}
+
+{% if note.can_settle %}
+<section class="settle" aria-label="Après le refus">
+  <h2 class="section-title">Après le refus</h2>
+  <div class="settle-buttons">
+    <form method="post" action="{% url 'note-daccord' note.public_id %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-secondary"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>D'accord</button>
+    </form>
+    {% if note.can_reask %}
+    <details class="reask"{% if where == "reask" %} open{% endif %}>
+      <summary class="btn btn-primary">Redemander</summary>
+      <form method="post" action="{% url 'note-reask' note.public_id %}" class="reask-form">
+        {% csrf_token %}
+        {% if where == "reask" and error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+        <label for="reask-comment">Pourquoi tu redemandes</label>
+        <textarea id="reask-comment" name="comment" rows="2" maxlength="1000" required>{% if where == "reask" %}{{ values.comment }}{% endif %}</textarea>
+        <label for="reask-text">La note</label>
+        <textarea id="reask-text" name="text" rows="3" maxlength="2000">{% if where == "reask" %}{{ values.text }}{% else %}{{ note.text }}{% endif %}</textarea>
+        <label for="reask-deadline">Pour quand (facultatif)</label>
+        <input type="date" id="reask-deadline" name="deadline" value="{% if where == "reask" %}{{ values.deadline }}{% elif note.deadline %}{{ note.deadline|date:'Y-m-d' }}{% endif %}">
+        <button type="submit" class="btn btn-primary">Envoyer</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  {% if not note.can_reask %}<p class="muted">Redemander n'est plus possible pour cette note.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if note.can_block %}
+<form method="post" action="{% url 'note-block' note.public_id %}" class="block-form">
+  {% csrf_token %}
+  {% if note.reask_blocked %}
+  <input type="hidden" name="blocked" value="0"><button type="submit" class="btn btn-ghost">Débloquer Redemander</button>
+  {% else %}
+  <input type="hidden" name="blocked" value="1"><button type="submit" class="btn btn-ghost">Bloquer Redemander</button>
+  {% endif %}
+</form>
+{% endif %}
+
 {% if note.can_edit or note.can_withdraw %}
 <div class="actions">
   {% if note.can_edit %}<a class="btn btn-secondary" href="{% url 'note-edit' note.public_id %}">Modifier</a>{% endif %}
@@ -16,10 +73,28 @@
   {% endif %}
 </div>
 {% endif %}
-<h2 class="section-title">Historique de la note</h2>
-<ol class="timeline">
+
+<h2 class="section-title">Conversation</h2>
+<ol class="thread">
   {% for line in note.history %}
-  <li><strong>{{ line.what }}</strong> — {{ line.who }} <span class="muted">· {{ line.at|qc_datetime }}</span>{% if line.comment %}<br>« {{ line.comment }} »{% endif %}</li>
+  <li class="thread-line kind-{{ line.kind }}">
+    {% if line.kind == "seen" %}<span class="muted">Vu par {{ line.who }} · {{ line.at|qc_datetime }}</span>
+    {% else %}
+    <span class="thread-who">{{ line.who }}</span>{% if line.what %} <span class="thread-what">{{ line.what }}</span>{% endif %}
+    <span class="muted">· {{ line.at|qc_datetime }}</span>
+    {% if line.comment %}<p class="thread-words">{% if line.kind == "item_done" or line.kind == "item_undone" %}{{ line.comment }}{% else %}« {{ line.comment }} »{% endif %}</p>{% endif %}
+    {% endif %}
+  </li>
   {% endfor %}
 </ol>
+
+{% if note.can_comment %}
+<form method="post" action="{% url 'note-comment' note.public_id %}" class="comment-form">
+  {% csrf_token %}
+  {% if where == "comment" and error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+  <label for="comment-text" class="sr-only">Écrire un commentaire</label>
+  <textarea id="comment-text" name="text" rows="2" maxlength="1000" placeholder="Écrire un commentaire…" required>{% if where == "comment" %}{{ values.text }}{% endif %}</textarea>
+  <button type="submit" class="btn btn-primary">Envoyer</button>
+</form>
+{% endif %}
 {% endblock %}

@@ -113,3 +113,15 @@
     return check(registration);
   }).catch(function () {});
 })();
+
+// The note form: « Privé » means nothing on a note between the parents (kids never see those), so hide it then.
+(function () {
+  var data = document.getElementById("parent-ids");
+  var pour = document.getElementById("id_recipient");
+  var privateRow = document.querySelector(".field-private");
+  if (!data || !pour || !privateRow) return;
+  var parents = JSON.parse(data.textContent).map(String);
+  function sync() { privateRow.hidden = parents.indexOf(pour.value) !== -1; }
+  pour.addEventListener("change", sync);
+  sync();
+})();

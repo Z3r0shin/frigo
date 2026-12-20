@@ -7,14 +7,15 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
 from board.actions import (
-    NotAllowed, answer_note, answerers, edit_note, may_change, post_note, tick_item, withdraw_note,
+    KEEP, NotAllowed, accept_refusal, answer_note, answerers, can_settle, comment_note, edit_note, mark_seen,
+    may_change, participants, post_note, reask_note, set_reask_blocked, tick_item, withdraw_note,
 )
 from board.history import history_notes
 from board.shopping import buy_note, shopping_list
 from board.models import BoardSettings, Category, Event, EventKind, ListItem, Member, Note, Role, Status, member_of
 from board.visibility import get_visible_note, visible_notes
 
-from .forms import AnswerForm, NoteForm
+from .forms import AnswerForm, NoteForm, ReaskForm
 
 WAITING = (Status.NOUVEAU, Status.ECHU)
 
@@ -22,7 +23,7 @@ WAITING = (Status.NOUVEAU, Status.ECHU)
 def _with_cards(queryset):
     events = Event.objects.select_related("actor__member").order_by("-at", "-id")
     return queryset.select_related("recipient", "category", "made_by__member").prefetch_related(
-        Prefetch("events", queryset=events, to_attr="events_newest")
+        Prefetch("events", queryset=events, to_attr="events_newest"), "items"
     )
 
 
@@ -52,23 +53,44 @@ def _decorate(note, user):
     if answers:
         e = answers[0]
         note.latest_answer = {"status": e.get_status_display(), "who": _who(e), "at": e.at, "comment": e.comment}
-    note.history = [
-        {
-            "what": e.get_status_display() if e.kind == EventKind.ANSWERED else e.get_kind_display(),
-            "who": _who(e),
-            "at": e.at,
-            "comment": e.comment,
-        }
-        for e in note.events_newest
-    ]
+    note.history = [_line(e) for e in note.events_newest if e.kind != EventKind.WARNING_SENT]
     live = note.withdrawn_at is None
+    open_ = live and note.closed_at is None
     mine = may_change(user, note)
+    member = member_of(user)
+    is_parent = member is not None and member.is_parent
     note.can_withdraw = live and mine
-    note.can_edit = live and mine and note.first_answered_at is None
-    note.can_answer = live and user.pk in {a.pk for a in answerers(note)}
+    note.can_edit = open_ and mine and note.first_answered_at is None
+    note.can_answer = open_ and user.pk in {a.pk for a in answerers(note)}
+    note.can_settle = can_settle(user, note)
+    note.can_reask = note.can_settle and (is_parent or not note.reask_blocked)
+    kids_own = not note.made_by_parent and not note.for_parent and note.recipient.account_id is not None
+    note.can_block = open_ and is_parent and kids_own and note.first_answered_at is not None
+    note.can_comment = open_ and user in participants(note)
+    note.item_list = list(note.items.all()) if note.is_list else []
+    note.items_done = sum(1 for i in note.item_list if i.done_at is not None)
+    note.can_tick = note.status == Status.ACCEPTE and open_ and (
+        user.pk in {a.pk for a in answerers(note)} or (is_parent and note.category.on_list))
     note.by_parent = note.made_by_parent
     note.maker_name = _who_account(note)
     return note
+
+
+LINE_WHAT = {
+    EventKind.SEEN: "Vu",
+    EventKind.COMMENTED: "",
+    EventKind.ITEM_DONE: "Coché",
+    EventKind.ITEM_UNDONE: "Décoché",
+}
+
+
+def _line(event):
+    """One line of a note's thread: what happened, who, when, and the words written with it."""
+    if event.kind == EventKind.ANSWERED:
+        what = event.get_status_display()
+    else:
+        what = LINE_WHAT.get(event.kind, event.get_kind_display())
+    return {"kind": event.kind, "what": what, "who": _who(event), "at": event.at, "comment": event.comment}
 
 
 def _who_account(note):
@@ -127,11 +149,12 @@ def note_new(request):
                 private=data["private"],
                 deadline=data["deadline"],
                 now=timezone.now(),
+                is_list=data["is_list"],
             )
         except NotAllowed as exc:
             return forbidden(request, exc)
         return redirect("note", public_id=note.public_id)
-    return render(request, "board/note_form.html", {"form": form, "title": "Nouvelle note", "editing": False})
+    return render(request, "board/note_form.html", _form_ctx(form, "Nouvelle note", editing=False))
 
 
 @require_http_methods(["GET", "POST"])
@@ -147,6 +170,7 @@ def note_edit(request, public_id):
         return forbidden(request, NotAllowed("Cette note a déjà reçu une réponse."))
     initial = {
         "text": note.text, "category": note.category_id, "private": note.private, "deadline": note.deadline,
+        "is_list": note.is_list,
     }
     form = NoteForm(request.POST or None, member=member, note=note, initial=initial)
     if request.method == "POST" and form.is_valid():
@@ -155,23 +179,34 @@ def note_edit(request, public_id):
             edit_note(
                 user, note,
                 text=data["text"], category=data["category"], private=data["private"],
-                deadline=data["deadline"], now=timezone.now(),
+                deadline=data["deadline"], is_list=data["is_list"], now=timezone.now(),
             )
         except NotAllowed as exc:
             return forbidden(request, exc)
         return redirect("note", public_id=note.public_id)
-    return render(
-        request, "board/note_form.html",
-        {"form": form, "title": "Modifier la note", "editing": True, "note": note},
-    )
+    return render(request, "board/note_form.html", _form_ctx(form, "Modifier la note", editing=True, note=note))
+
+
+def _form_ctx(form, title, *, editing, note=None):
+    """The note form's page; `parent_ids` lets the page hide « Privé » when « Pour » is a parent."""
+    parent_ids = list(Member.objects.filter(role=Role.PARENT).values_list("pk", flat=True))
+    return {"form": form, "title": title, "editing": editing, "note": note, "parent_ids": parent_ids}
 
 
 def note_page(request, public_id):
     user = request.user
     note = get_visible_note(user, public_id)
+    mark_seen(user, note, now=timezone.now())
+    return _note_page(request, note)
+
+
+def _note_page(request, note, *, error=None, where=None, values=None, status=200):
+    """The note page; after a refused action, the message sits by the form that sent it, with what was typed."""
     note = _with_cards(Note.objects.filter(pk=note.pk)).get()
-    _decorate(note, user)
-    return render(request, "board/note.html", {"note": note, "answer_form": AnswerForm()})
+    _decorate(note, request.user)
+    note.history = list(reversed(note.history))  # oldest first: a conversation reads down
+    ctx = {"note": note, "answer_form": AnswerForm(), "error": error, "where": where, "values": values or {}}
+    return render(request, "board/note.html", ctx, status=status)
 
 
 @require_POST
@@ -196,8 +231,67 @@ def note_answer(request, public_id):
             status=form.cleaned_data["status"], comment=form.cleaned_data["comment"], now=timezone.now(),
         )
     except NotAllowed as exc:
+        if str(exc) == "Explique ta réponse.":
+            return _note_page(request, note, error=str(exc), where="answer",
+                              values={"comment": form.cleaned_data["comment"]}, status=400)
         return forbidden(request, exc)
     return redirect("note", public_id=note.public_id)
+
+
+@require_POST
+def note_daccord(request, public_id):
+    note = get_visible_note(request.user, public_id)
+    try:
+        accept_refusal(request.user, note, now=timezone.now())
+    except NotAllowed as exc:
+        return forbidden(request, exc)
+    return redirect("note", public_id=note.public_id)
+
+
+@require_POST
+def note_reask(request, public_id):
+    note = get_visible_note(request.user, public_id)
+    form = ReaskForm(request.POST)
+    if not form.is_valid():
+        return _note_page(request, note, error=_first_error(form), where="reask", values=request.POST, status=400)
+    data = form.cleaned_data
+    try:
+        reask_note(request.user, note, comment=data["comment"], text=data["text"] or KEEP,
+                   deadline=data["deadline"], now=timezone.now())
+    except NotAllowed as exc:
+        if not can_settle(request.user, note):
+            return forbidden(request, exc)
+        return _note_page(request, note, error=str(exc), where="reask", values=request.POST, status=400)
+    return redirect("note", public_id=note.public_id)
+
+
+@require_POST
+def note_block(request, public_id):
+    note = get_visible_note(request.user, public_id)
+    try:
+        set_reask_blocked(request.user, note, request.POST.get("blocked") == "1", now=timezone.now())
+    except NotAllowed as exc:
+        return forbidden(request, exc)
+    return redirect("note", public_id=note.public_id)
+
+
+@require_POST
+def note_comment(request, public_id):
+    note = get_visible_note(request.user, public_id)
+    text = request.POST.get("text", "")
+    try:
+        comment_note(request.user, note, text=text, now=timezone.now())
+    except NotAllowed as exc:
+        if request.user not in participants(note):
+            return forbidden(request, exc)
+        return _note_page(request, note, error=str(exc), where="comment", values={"text": text}, status=400)
+    return redirect("note", public_id=note.public_id)
+
+
+def _first_error(form):
+    for errors in form.errors.values():
+        return errors[0]
+    return "Valeur invalide."
 
 
 def liste(request):

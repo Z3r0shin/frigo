@@ -6,13 +6,14 @@
   {% csrf_token %}
   {{ form.non_field_errors }}
   {% for field in form %}
-  <p>
-    {% if field.name == "private" %}{{ field }} <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+  <p class="field-{{ field.name }}">
+    {% if field.name == "private" or field.name == "is_list" %}{{ field }} <label for="{{ field.id_for_label }}">{{ field.label }}</label>
     {% else %}<label for="{{ field.id_for_label }}">{{ field.label }}</label><br>{{ field }}{% endif %}
     {{ field.errors }}
   </p>
   {% endfor %}
   <button type="submit">{% if editing %}Enregistrer{% else %}Publier{% endif %}</button>
+  {{ parent_ids|json_script:"parent-ids" }}
   <a href="{% if editing %}{% url 'note' note.public_id %}{% else %}/{% endif %}">Annuler</a>
 </form>
 {% endblock %}

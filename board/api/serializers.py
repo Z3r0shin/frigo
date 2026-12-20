@@ -14,7 +14,8 @@ def _iso(moment):
 
 
 def category_json(category):
-    return {"id": category.pk, "name": category.name, "order": category.order, "active": category.active}
+    return {"id": category.pk, "name": category.name, "order": category.order, "active": category.active,
+            "on_list": category.on_list}
 
 
 def note_json(note, user):
@@ -39,6 +40,15 @@ def note_json(note, user):
              "comment": answers[0].comment}
             if answers else None
         ),
+        "is_list": note.is_list,
+        "items": [{"id": i.pk, "text": i.text, "done": i.done_at is not None} for i in note.item_list],
+        "closed": note.closed_at is not None,
+        "reask_blocked": note.reask_blocked,
+        "can_settle": note.can_settle,
+        "can_reask": note.can_reask,
+        "can_block": note.can_block,
+        "can_comment": note.can_comment,
+        "can_tick": note.can_tick,
         "can_edit": note.can_edit,
         "can_withdraw": note.can_withdraw,
         "can_answer": note.can_answer,
@@ -67,11 +77,30 @@ class NoteInput(serializers.Serializer):
     category = serializers.PrimaryKeyRelatedField(queryset=Category.objects.all())
     private = serializers.BooleanField(required=False)
     deadline = serializers.DateField(required=False, allow_null=True)
+    is_list = serializers.BooleanField(required=False)
 
 
 class AnswerInput(serializers.Serializer):
     status = serializers.CharField()
     comment = serializers.CharField(required=False, allow_blank=True, max_length=MAX_COMMENT)
+
+
+class ReaskInput(serializers.Serializer):
+    comment = serializers.CharField(required=False, allow_blank=True, max_length=MAX_COMMENT)
+    text = serializers.CharField(required=False, max_length=MAX_TEXT)
+    deadline = serializers.DateField(required=False, allow_null=True)
+
+
+class BlockInput(serializers.Serializer):
+    blocked = serializers.BooleanField()
+
+
+class CommentInput(serializers.Serializer):
+    text = serializers.CharField(max_length=MAX_COMMENT)
+
+
+class TickInput(serializers.Serializer):
+    done = serializers.BooleanField()
 
 
 class PasswordInput(serializers.Serializer):

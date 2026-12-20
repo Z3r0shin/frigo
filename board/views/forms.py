@@ -19,6 +19,7 @@ class NoteForm(forms.Form):
     deadline = forms.DateField(
         required=False, label="Pour quand (facultatif)", widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
     )
+    is_list = forms.BooleanField(required=False, label="Liste (une ligne par élément)")
 
     def __init__(self, *args, member, note=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -54,3 +55,13 @@ class AnswerForm(forms.Form):
     STATUSES = (("accepte", "Accepté"), ("refuse", "Refusé"), ("fait", "Fait"))
     status = forms.ChoiceField(choices=STATUSES, label="Réponse")
     comment = forms.CharField(required=False, label="Commentaire", validators=[MaxLengthValidator(1000, message="Le commentaire est trop long.")])
+
+
+class ReaskForm(forms.Form):
+    """« Redemander »: the explanation (checked in the action), and optionally a new text or deadline."""
+    comment = forms.CharField(required=False, label="Pourquoi tu redemandes",
+                              validators=[MaxLengthValidator(1000, message="Le commentaire est trop long.")])
+    text = forms.CharField(required=False, label="La note",
+                           validators=[MaxLengthValidator(2000, message="Le texte est trop long.")])
+    deadline = forms.DateField(required=False, label="Pour quand (facultatif)",
+                               error_messages={"invalid": "Date invalide."})

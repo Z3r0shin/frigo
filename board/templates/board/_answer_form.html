@@ -1,8 +1,9 @@
 <form method="post" action="{% url 'note-answer' note.public_id %}" class="answer-panel">
   {% csrf_token %}
   <h2 class="section-title">Répondre</h2>
-  <label for="answer-comment">Commentaire (facultatif)</label>
-  <textarea id="answer-comment" name="comment" maxlength="1000" rows="2"></textarea>
+  {% if where == "answer" and error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+  <label for="answer-comment">Commentaire</label>
+  <textarea id="answer-comment" name="comment" maxlength="1000" rows="2">{% if where == "answer" %}{{ values.comment }}{% endif %}</textarea>
   <div class="answer-buttons">
     <button type="submit" name="status" value="accepte" class="btn btn-accepte"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Accepté</button>
     <button type="submit" name="status" value="refuse" class="btn btn-refuse"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>Refusé</button>

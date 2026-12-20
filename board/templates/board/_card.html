@@ -7,7 +7,11 @@
     <span class="cat">{{ note.category.name }}</span>
     {% if note.private %}<svg class="icon small" role="img" aria-label="privée"><use href="#i-lock"/></svg>{% endif %}
   </header>
+  {% if note.is_list %}
+  <ul class="note-items">{% for item in note.items.all %}<li class="{% if item.done_at %}done{% endif %}"><span class="box" aria-hidden="true">{% if item.done_at %}☑{% else %}☐{% endif %}</span> {{ item.text }}{% if item.done_at %}<span class="sr-only"> (fait)</span>{% endif %}</li>{% endfor %}</ul>
+  {% else %}
   <p class="note-text">{{ note.text|linebreaksbr }}</p>
+  {% endif %}
   <footer class="note-foot">
     {% if note.withdrawn_at %}
       <span class="pill pill-retiree">Retirée</span>
@@ -18,11 +22,11 @@
         {% elif note.status == "fait" %}<svg class="icon small" aria-hidden="true"><use href="#i-done"/></svg>
         {% elif note.status == "echu" %}<svg class="icon small" aria-hidden="true"><use href="#i-alert"/></svg>
         {% else %}<svg class="icon small" aria-hidden="true"><use href="#i-dot"/></svg>{% endif %}
-        {{ note.get_status_display }}{% if note.latest_answer and note.status != "echu" %} · {{ note.latest_answer.who }}{% endif %}
+        {{ note.get_status_display }}{% if note.latest_answer and note.status != "echu" and note.status != "nouveau" %} · {{ note.latest_answer.who }}{% endif %}{% if note.is_list and note.status == "accepte" %} · {{ note.items_done }} sur {{ note.item_list|length }}{% endif %}
       </span>
     {% endif %}
     {% if note.deadline %}<span class="due"><svg class="icon small" aria-hidden="true"><use href="#i-calendar"/></svg><span class="sr-only">pour </span>{{ note.deadline|qc_day }}</span>{% endif %}
   </footer>
-  {% if note.latest_answer.comment and not note.withdrawn_at %}<p class="comment">« {{ note.latest_answer.comment }} »</p>{% endif %}
+  {% if note.latest_answer.comment and not note.withdrawn_at and note.status != "nouveau" %}<p class="comment">« {{ note.latest_answer.comment }} »</p>{% endif %}
 </article>
 {% endwith %}

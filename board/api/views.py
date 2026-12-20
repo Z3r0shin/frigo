@@ -13,9 +13,13 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from board.actions import KEEP, NotAllowed, answer_note, edit_note, post_note, withdraw_note
+from board.actions import (
+    KEEP, NotAllowed, accept_refusal, answer_note, comment_note, edit_note, post_note, reask_note,
+    set_reask_blocked, tick_item, withdraw_note,
+)
+from board.shopping import buy_note, shopping_list
 from board.history import history_notes
-from board.models import BoardSettings, Category, Member, Note, member_of
+from board.models import BoardSettings, Category, ListItem, Member, Note, member_of
 from board.views.bell import bell_page, open_notification
 from board.views import push as push_logic
 from board.views import settings as settings_logic
@@ -26,7 +30,11 @@ from board.visibility import get_visible_note
 
 from .serializers import (
     AnswerInput,
+    BlockInput,
+    CommentInput,
     NoteInput,
+    ReaskInput,
+    TickInput,
     PasswordInput,
     category_json,
     notification_json,
@@ -96,7 +104,7 @@ class NoteList(APIView):
             raise ValidationError("Ce champ est obligatoire : recipient.")
         note = post_note(
             user, recipient=recipient, text=data["text"], category=data["category"], private=data.get("private", False),
-            deadline=data.get("deadline"), now=timezone.now(),
+            deadline=data.get("deadline"), now=timezone.now(), is_list=data.get("is_list", False),
         )
         return Response(_fresh(note, user), status=http.HTTP_201_CREATED)
 
@@ -118,6 +126,7 @@ class NoteDetail(APIView):
             category=data.get("category", KEEP),
             private=data.get("private", KEEP),
             deadline=data.get("deadline", KEEP),
+            is_list=data.get("is_list", KEEP),
             now=timezone.now(),
         )
         return Response(_fresh(note, user))
@@ -138,6 +147,70 @@ class NoteAnswer(APIView):
             raise NotAllowed("Réponse invalide.")  # same refusal as the page
         data = serializer.validated_data
         answer_note(request.user, note, status=data["status"], comment=data.get("comment", ""), now=timezone.now())
+        return Response(_fresh(note, request.user))
+
+
+class NoteDaccord(APIView):
+    def post(self, request, public_id):
+        note = get_visible_note(request.user, public_id)
+        accept_refusal(request.user, note, now=timezone.now())
+        return Response(_fresh(note, request.user))
+
+
+class NoteReask(APIView):
+    def post(self, request, public_id):
+        note = get_visible_note(request.user, public_id)
+        serializer = ReaskInput(data=_body(request))
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        reask_note(
+            request.user, note, comment=data.get("comment", ""), text=data.get("text", KEEP),
+            deadline=data.get("deadline", KEEP), now=timezone.now(),
+        )
+        return Response(_fresh(note, request.user))
+
+
+class NoteBlock(APIView):
+    def post(self, request, public_id):
+        note = get_visible_note(request.user, public_id)
+        serializer = BlockInput(data=_body(request))
+        serializer.is_valid(raise_exception=True)
+        set_reask_blocked(request.user, note, serializer.validated_data["blocked"], now=timezone.now())
+        return Response(_fresh(note, request.user))
+
+
+class NoteComment(APIView):
+    def post(self, request, public_id):
+        note = get_visible_note(request.user, public_id)
+        serializer = CommentInput(data=_body(request))
+        serializer.is_valid(raise_exception=True)
+        comment_note(request.user, note, text=serializer.validated_data["text"], now=timezone.now())
+        return Response(_fresh(note, request.user))
+
+
+class ItemTick(APIView):
+    def post(self, request, pk):
+        item = get_object_or_404(ListItem.objects.select_related("note"), pk=pk)
+        get_visible_note(request.user, item.note.public_id)  # hidden is always 404
+        serializer = TickInput(data=_body(request))
+        serializer.is_valid(raise_exception=True)
+        tick_item(request.user, item, serializer.validated_data["done"], now=timezone.now())
+        return Response(_fresh(item.note, request.user))
+
+
+class ShoppingList(APIView):
+    def get(self, request):
+        return Response({"results": [
+            {"note": str(e["note"].public_id), "item": e["item"].pk if e["item"] else None, "text": e["text"],
+             "recipient": {"id": e["recipient"].pk, "name": e["recipient"].name}}
+            for e in shopping_list(request.user)
+        ]})
+
+
+class ShoppingBuy(APIView):
+    def post(self, request, public_id):
+        note = get_visible_note(request.user, public_id)
+        buy_note(request.user, note, now=timezone.now())
         return Response(_fresh(note, request.user))
 
 
