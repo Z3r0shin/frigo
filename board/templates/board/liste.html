@@ -1,0 +1,32 @@
+{% extends "board/base.html" %}
+{% load qc %}
+{% block title %}Liste d'achats{% endblock %}
+{% block content %}
+<h1>Liste d'achats</h1>
+{% if entries %}
+<ul class="shop-list">
+  {% for e in entries %}
+  <li class="shop-item" style="{{ e.recipient|dot_style }}">
+    {% if can_tick %}
+      {% if e.item %}
+      <form method="post" action="{% url 'item-tick' e.item.pk %}">
+        {% csrf_token %}<input type="hidden" name="done" value="1"><input type="hidden" name="back" value="liste">
+        <button type="submit" class="tick" aria-label="Cocher « {{ e.text }} »"></button>
+      </form>
+      {% else %}
+      <form method="post" action="{% url 'liste-buy' e.note.public_id %}">
+        {% csrf_token %}
+        <button type="submit" class="tick" aria-label="Cocher « {{ e.text }} »"></button>
+      </form>
+      {% endif %}
+    {% endif %}
+    <a class="shop-text" href="{% url 'note' e.note.public_id %}">{{ e.text }}</a>
+    <span class="shop-who"><span class="dot" aria-hidden="true"></span>{{ e.recipient.name }}</span>
+    {% if e.note.deadline %}<span class="due"><span class="sr-only">pour </span>{{ e.note.deadline|qc_day }}</span>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">Rien à acheter.</p>
+{% endif %}
+{% endblock %}

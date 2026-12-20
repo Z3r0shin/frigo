@@ -383,7 +383,8 @@ def tick_item(actor, item, done, *, now):
         _live(note)
         if note.status != Status.ACCEPTE:
             raise NotAllowed("La liste se coche une fois la note acceptée.")
-        if actor.pk not in {a.pk for a in answerers(note)}:
+        on_shopping_list = note.category.on_list and _member(actor).is_parent
+        if actor.pk not in {a.pk for a in answerers(note)} and not on_shopping_list:
             raise NotAllowed("Ce n'est pas à vous de cocher cette liste.")
         if (item.done_at is not None) == done:
             return item

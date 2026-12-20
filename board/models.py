@@ -107,6 +107,7 @@ class Category(models.Model):
     name = models.CharField("nom", max_length=60)
     order = models.PositiveIntegerField("ordre", default=0)
     active = models.BooleanField("active", default=True)
+    on_list = models.BooleanField("sur la liste d'achats", default=False)
 
     class Meta:
         ordering = ["order", "name"]

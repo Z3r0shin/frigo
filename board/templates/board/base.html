@@ -31,6 +31,7 @@
   {% with n=request.resolver_match.url_name %}
   <nav class="tabbar" aria-label="Navigation principale">
     <a href="{% url 'board' %}"{% if n == 'board' %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-board"/></svg><span>Babillard</span></a>
+    <a href="{% url 'liste' %}"{% if n == 'liste' %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg><span>Liste</span></a>
     <a href="{% url 'history' %}"{% if n == 'history' %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg><span>Historique</span></a>
     <a href="{% url 'bell' %}"{% if n == 'bell' %} aria-current="page"{% endif %}><span class="icon-wrap"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>{% unread_bell as unread %}<span id="bell-count" class="badge{% if not unread %} zero{% endif %}" aria-label="non lues">{{ unread }}</span></span><span>Cloche</span></a>
     <a href="{% url 'account' %}"{% if n == 'account' %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><span>Moi</span></a>

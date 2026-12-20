@@ -59,6 +59,7 @@ class SettingsForm(forms.Form):
 class CategoryForm(forms.Form):
     name = forms.CharField(label="Nom", max_length=60, error_messages=MESSAGES)
     order = forms.IntegerField(label="Ordre", min_value=0, required=False, error_messages=MESSAGES)
+    on_list = forms.BooleanField(label="Sur la liste d'achats", required=False)
 
     def __init__(self, *args, category=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -130,10 +131,12 @@ def add_category(name):
     return Category.objects.create(name=name, order=(top or 0) + 1)
 
 
-def update_category(category, *, name, order=None):
+def update_category(category, *, name, order=None, on_list=None):
     category.name = name
     if order is not None:
         category.order = order
+    if on_list is not None:
+        category.on_list = on_list
     category.save()
     return category
 
@@ -189,7 +192,10 @@ def _page(request, *, settings_form=None, add_form=None, bad_category=None, new_
         if bad_category is not None and bad_category[0].pk == category.pk:
             category.form = bad_category[1]
         else:
-            category.form = CategoryForm(initial={"name": category.name, "order": category.order}, category=category)
+            category.form = CategoryForm(
+                initial={"name": category.name, "order": category.order, "on_list": category.on_list},
+                category=category,
+            )
         categories.append(category)
     current = BoardSettings.get()
     ctx = {
@@ -236,7 +242,8 @@ def category_edit(request, pk):
     form = CategoryForm(request.POST, category=category)
     if not form.is_valid():
         return _page(request, bad_category=(category, form))
-    update_category(category, name=form.cleaned_data["name"], order=form.cleaned_data["order"])
+    update_category(category, name=form.cleaned_data["name"], order=form.cleaned_data["order"],
+                    on_list=form.cleaned_data["on_list"])
     messages.success(request, "Catégorie enregistrée.")
     return redirect("reglages")
 

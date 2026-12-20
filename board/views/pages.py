@@ -1,13 +1,17 @@
 from datetime import timedelta
 
 from django.db.models import F, Prefetch
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
-from board.actions import NotAllowed, answer_note, answerers, edit_note, may_change, post_note, withdraw_note
+from board.actions import (
+    NotAllowed, answer_note, answerers, edit_note, may_change, post_note, tick_item, withdraw_note,
+)
 from board.history import history_notes
-from board.models import BoardSettings, Category, Event, EventKind, Member, Note, Role, Status, member_of
+from board.shopping import buy_note, shopping_list
+from board.models import BoardSettings, Category, Event, EventKind, ListItem, Member, Note, Role, Status, member_of
 from board.visibility import get_visible_note, visible_notes
 
 from .forms import AnswerForm, NoteForm
@@ -194,3 +198,38 @@ def note_answer(request, public_id):
     except NotAllowed as exc:
         return forbidden(request, exc)
     return redirect("note", public_id=note.public_id)
+
+
+def liste(request):
+    member = member_of(request.user)
+    return render(request, "board/liste.html", {
+        "entries": shopping_list(request.user),
+        "can_tick": member is not None and member.is_parent,
+    })
+
+
+@require_POST
+def liste_buy(request, public_id):
+    note = get_visible_note(request.user, public_id)
+    try:
+        buy_note(request.user, note, now=timezone.now())
+    except NotAllowed as exc:
+        return forbidden(request, exc)
+    return redirect("liste")
+
+
+@require_POST
+def item_tick(request, pk):
+    """Tick or untick one item of a list note; back to where the button was (the list or the note)."""
+    try:
+        item = ListItem.objects.select_related("note").get(pk=pk)
+    except ListItem.DoesNotExist:
+        raise Http404("No such item") from None
+    get_visible_note(request.user, item.note.public_id)
+    try:
+        tick_item(request.user, item, request.POST.get("done") == "1", now=timezone.now())
+    except NotAllowed as exc:
+        return forbidden(request, exc)
+    if request.POST.get("back") == "liste":
+        return redirect("liste")
+    return redirect("note", public_id=item.note.public_id)
