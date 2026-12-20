@@ -2,6 +2,7 @@
 import json
 import logging
 import re
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 from urllib3.util import parse_url
@@ -195,3 +196,12 @@ def unread_count(user):
     return Notification.objects.filter(
         recipient=user, read_at__isnull=True, event__note__in=visible_notes(user)
     ).count()
+
+
+READ_KEPT = timedelta(hours=24)
+
+
+def prune_read_notifications(now):
+    """Delete notifications read more than 24 hours ago (the note's history keeps every event). Returns how many."""
+    deleted, _ = Notification.objects.filter(read_at__lt=now - READ_KEPT).delete()
+    return deleted

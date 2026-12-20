@@ -54,7 +54,9 @@ def read_note_notifications(user, note):
 
 def bell(request):
     user = request.user
-    newest = Notification.objects.filter(recipient=user).order_by("-id").values_list("public_id", flat=True).first()
+    # The newest unread one marks how far « Tout marquer comme lu » goes; unread notifications are never cleaned up.
+    unread = Notification.objects.filter(recipient=user, read_at__isnull=True)
+    newest = unread.order_by("-id").values_list("public_id", flat=True).first()
     ctx = {"page": bell_page(user, request.GET.get("page")), "newest": newest, "unread": unread_count(user)}
     return render(request, "board/cloche.html", ctx)
 

@@ -161,3 +161,11 @@ def test_mark_all_read_form_needs_the_csrf_token(fam):
     c.force_login(fam.lea.account)
     assert c.post("/cloche/tout-lu/").status_code == 403
     assert unread_count(fam.lea.account) == 1
+
+
+def test_the_page_marker_is_the_newest_unread(fam):
+    note_for(fam, fam.lea, "Non lue")
+    unread_id = newest_id(fam.lea)
+    note_for(fam, fam.lea, "Déjà lue")
+    Notification.objects.filter(public_id=newest_id(fam.lea)).update(read_at=NOW)
+    assert f'value="{unread_id}"' in client(fam.lea).get("/cloche/").content.decode()

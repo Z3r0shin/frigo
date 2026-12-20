@@ -1,10 +1,13 @@
-// Shows each push as a notification (title only) and opens the board on tap.
+// Shows each push as a notification (title only) and opens the board on tap. One per note: a newer push about the
+// same note replaces the one still shown, and still rings.
 self.addEventListener("push", function (event) {
   var data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) {}
   event.waitUntil(self.registration.showNotification(data.title || "Babillard familial", {
     body: "",
     icon: "/static/board/icons/icon-192.png",
+    tag: data.url || "/",
+    renotify: true,
     data: { url: data.url || "/" }
   }));
 });

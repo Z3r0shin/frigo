@@ -75,6 +75,10 @@ def run_tick(now):
         except Exception:  # noqa: BLE001 - one bad note must not stop the others or the backup
             logger.exception("Tick failed for note %s", pk)
     try:
+        notify.prune_read_notifications(now)
+    except Exception:  # noqa: BLE001
+        logger.exception("Notification cleanup failed")
+    try:
         backup_if_due(now)
     except Exception:  # noqa: BLE001
         logger.exception("Backup failed")
