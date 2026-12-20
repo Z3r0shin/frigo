@@ -20,6 +20,7 @@ urlpatterns = [
     path("historique/", views.historique, name="history"),
     path("cloche/", views.bell, name="bell"),
     path("cloche/compte/", views.bell_count, name="bell-count"),
+    path("cloche/tout-lu/", views.bell_read_all, name="bell-read-all"),
     path("cloche/<uuid:public_id>/", views.bell_open, name="bell-open"),
     path("reglages/", views.reglages, name="reglages"),
     path("reglages/categories/", views.category_add, name="category-add"),

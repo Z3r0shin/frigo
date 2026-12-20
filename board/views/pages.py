@@ -15,6 +15,7 @@ from board.shopping import buy_note, shopping_list
 from board.models import BoardSettings, Category, Event, EventKind, ListItem, Member, Note, Role, Status, member_of
 from board.visibility import get_visible_note, visible_notes
 
+from .bell import read_note_notifications
 from .forms import AnswerForm, NoteForm, ReaskForm
 
 WAITING = (Status.NOUVEAU, Status.ECHU)
@@ -197,6 +198,7 @@ def note_page(request, public_id):
     user = request.user
     note = get_visible_note(user, public_id)
     mark_seen(user, note, now=timezone.now())
+    read_note_notifications(user, note)
     return _note_page(request, note)
 
 

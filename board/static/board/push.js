@@ -43,13 +43,35 @@
   // The passkey library names no device and does not redraw the list: reload once a device is added.
   document.addEventListener("otp_webauthn.register_complete", function () { window.location.reload(); });
 
+  // Closes this device's shown notifications: all of them once nothing is unread; at page load, also those of the
+  // note just opened (the server read them). Never later by address: a new comment on an open page is not seen yet.
+  function tidyTray(unread, atLoad) {
+    if (!("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.getRegistration().then(function (reg) {
+      if (!reg || !reg.getNotifications) return;
+      return reg.getNotifications().then(function (list) {
+        list.forEach(function (n) {
+          if (unread === 0 || (atLoad && n.data && n.data.url === window.location.pathname)) n.close();
+        });
+      });
+    }).catch(function () {});
+  }
+
   if (badge) {
-    setInterval(function () {
+    var setBadge = function (unread) {
+      badge.textContent = unread;
+      badge.classList.toggle("zero", !unread);
+      tidyTray(unread, false);
+    };
+    var refresh = function () {
       fetch("/cloche/compte/", { credentials: "same-origin", headers: { Accept: "application/json" } })
         .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (data) { if (data) badge.textContent = data.unread; })
+        .then(function (data) { if (data) setBadge(data.unread); })
         .catch(function () {});
-    }, 60000);
+    };
+    tidyTray(parseInt(badge.textContent, 10) || 0, true);
+    setInterval(refresh, 60000);
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") refresh(); });
   }
 
   var button = document.getElementById("push-enable");

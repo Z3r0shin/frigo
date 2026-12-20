@@ -2,7 +2,15 @@
 {% load qc %}
 {% block title %}Cloche{% endblock %}
 {% block content %}
-<h2>Cloche</h2>
+<div class="bell-head">
+  <h2>Cloche</h2>
+  {% if unread %}
+  <form method="post" action="{% url 'bell-read-all' %}">
+    {% csrf_token %}<input type="hidden" name="jusqua" value="{{ newest }}">
+    <button type="submit" class="btn-secondary"><svg class="icon small" aria-hidden="true"><use href="#i-check"/></svg> Tout marquer comme lu</button>
+  </form>
+  {% endif %}
+</div>
 <ul class="bell-list">
   {% for item in page %}
   <li class="bell-item{% if not item.read_at %} unread{% endif %}">

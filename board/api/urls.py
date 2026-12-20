@@ -16,6 +16,7 @@ urlpatterns = [
     path("liste/acheter/<uuid:public_id>/", views.ShoppingBuy.as_view()),
     path("notifications/", views.NotificationList.as_view()),
     path("notifications/compte/", views.NotificationCount.as_view()),
+    path("notifications/tout-lu/", views.NotificationReadAll.as_view()),
     path("notifications/<uuid:public_id>/lu/", views.NotificationRead.as_view()),
     path("push/cle/", views.PushKey.as_view()),
     path("push/abonner/", views.PushSubscribe.as_view()),

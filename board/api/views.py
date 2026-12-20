@@ -20,7 +20,7 @@ from board.actions import (
 from board.shopping import buy_note, shopping_list
 from board.history import history_notes
 from board.models import BoardSettings, Category, ListItem, Member, Note, member_of
-from board.views.bell import bell_page, open_notification
+from board.views.bell import bell_page, mark_all_read, open_notification
 from board.views import push as push_logic
 from board.views import settings as settings_logic
 from board.views.settings import CategoryForm, SettingsForm
@@ -229,6 +229,12 @@ class NotificationList(APIView):
 
 class NotificationCount(APIView):
     def get(self, request):
+        return Response({"unread": unread_count(request.user)})
+
+
+class NotificationReadAll(APIView):
+    def post(self, request):
+        mark_all_read(request.user, _body(request).get("jusqua"))
         return Response({"unread": unread_count(request.user)})
 
 
