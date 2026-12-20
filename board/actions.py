@@ -291,3 +291,52 @@ def set_reask_blocked(actor, note, blocked, *, now):
         note.save(update_fields=["reask_blocked"])
         _record(note, EventKind.REASK_BLOCKED if blocked else EventKind.REASK_UNBLOCK, actor, now)
     return note
+
+
+def participants(note):
+    """The people a note concerns: its recipient (with an account), its maker and both parents. Never a sibling."""
+    found = set(_active_parents())
+    if note.made_by.is_active:
+        found.add(note.made_by)
+    account = note.recipient.account
+    if account is not None and account.is_active:
+        found.add(account)
+    return found
+
+
+def comment_note(actor, note, *, text, now):
+    """Add a comment under the note. It changes no status; it does bring the note back to « Récemment modifiés »."""
+    _member(actor)
+    text = (text or "").strip()
+    if not text:
+        raise NotAllowed("Le commentaire est vide.")
+    if len(text) > 1000:
+        raise NotAllowed("Le commentaire est trop long.")
+    with transaction.atomic():
+        note = _lock(note)
+        if actor not in participants(note):
+            raise NotAllowed("Vous ne pouvez pas commenter cette note.")
+        _live(note)
+        note.changed_at = now
+        note.save(update_fields=["changed_at"])
+        return _record(note, EventKind.COMMENTED, actor, now, comment=text)
+
+
+ROUND_STARTS = (EventKind.POSTED, EventKind.EDITED, EventKind.REASKED)
+
+
+def mark_seen(user, note, *, now):
+    """Record « Vu » the first time someone on the answer side opens the note in this round. True if recorded.
+
+    No notification and no change to `changed_at`: seeing is not a change."""
+    if user.pk not in {a.pk for a in answerers(note)} or note.withdrawn_at is not None:
+        return False
+    with transaction.atomic():
+        start = note.events.filter(kind__in=ROUND_STARTS).order_by("-at", "-id").first()
+        seen = note.events.filter(kind=EventKind.SEEN, actor=user)
+        if start is not None:
+            seen = seen.filter(at__gte=start.at, id__gt=start.id)
+        if seen.exists():
+            return False
+        _record(note, EventKind.SEEN, user, now)
+    return True

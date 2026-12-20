@@ -66,7 +66,11 @@ def recipients(event):
     from .actions import asker_side
 
     note, kind = event.note, event.kind
-    if kind in (EventKind.REASKED, EventKind.REFUSAL_OK):
+    from .actions import participants
+
+    if kind == EventKind.COMMENTED:
+        found = participants(note)
+    elif kind in (EventKind.REASKED, EventKind.REFUSAL_OK):
         found = set(answerers(note))
         if kind == EventKind.REASKED and _actor_is_parent(event) and not note.for_parent:
             found |= _parents()  # the other parent hears of it, as when a parent posts to a kid
@@ -110,6 +114,8 @@ def push_title(event, recipient):
         return f"Nouvelle note de {note.recipient.name}"
     if event.kind == EventKind.ANSWERED:
         return f"{_name(event.actor)} a répondu : {Status(event.status).label}"
+    if event.kind == EventKind.COMMENTED:
+        return f"{_name(event.actor)} a commenté une note"
     if event.kind == EventKind.REASKED:
         if recipient == note.recipient.account:
             return f"{_name(event.actor)} redemande : note pour toi"
