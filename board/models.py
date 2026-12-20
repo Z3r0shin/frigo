@@ -132,6 +132,8 @@ class Note(models.Model):
     closed_at = models.DateTimeField(null=True, blank=True)
     # A parent stopped the kid from using « Redemander » on this note (until unblocked).
     reask_blocked = models.BooleanField(default=False)
+    # A list note: each line of the text is an item, ticked off once the note is accepted (ListItem).
+    is_list = models.BooleanField(default=False)
     created_at = models.DateTimeField(default=timezone.now)
     changed_at = models.DateTimeField(default=timezone.now)
 
@@ -147,6 +149,19 @@ class Note(models.Model):
     def for_parent(self):
         """A note between the parents: kids never see it."""
         return self.recipient.role == Role.PARENT
+
+
+class ListItem(models.Model):
+    note = models.ForeignKey(Note, on_delete=models.CASCADE, related_name="items")
+    position = models.PositiveSmallIntegerField()
+    text = models.CharField(max_length=200)
+    done_at = models.DateTimeField(null=True, blank=True)
+    done_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="items_done"
+    )
+
+    class Meta:
+        ordering = ["position", "id"]
 
 
 class Event(models.Model):

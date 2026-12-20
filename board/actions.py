@@ -7,7 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import deadlines, notify
-from .models import Category, Event, EventKind, Member, Note, Role, Status, member_of
+from .models import Category, Event, EventKind, ListItem, Member, Note, Role, Status, member_of
 
 ANSWER_STATUSES = (Status.ACCEPTE, Status.REFUSE, Status.FAIT)
 
@@ -95,7 +95,30 @@ def answerers(note):
     return parents
 
 
-def post_note(actor, *, recipient, text, category, private, deadline, now):
+MAX_ITEMS = 30
+MAX_ITEM_LENGTH = 200
+
+
+def split_items(text):
+    """A list note's items: its non-empty lines, stripped, in order."""
+    found = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    if len(found) > MAX_ITEMS or any(len(line) > MAX_ITEM_LENGTH for line in found):
+        raise NotAllowed("La liste est trop longue.")
+    return found
+
+
+def _set_items(note, text):
+    """Replace a list note's items with the lines of `text` (ticks reset). Nothing for a plain note."""
+    if not note.is_list:
+        return
+    found = split_items(text)
+    if not found:
+        raise NotAllowed("La liste est vide.")
+    note.items.all().delete()
+    ListItem.objects.bulk_create([ListItem(note=note, position=i, text=t) for i, t in enumerate(found)])
+
+
+def post_note(actor, *, recipient, text, category, private, deadline, now, is_list=False):
     member = _member(actor)
     if not member.is_parent and recipient.pk != member.pk:
         raise NotAllowed("Un enfant ne peut publier que pour lui-même.")
@@ -109,18 +132,19 @@ def post_note(actor, *, recipient, text, category, private, deadline, now):
     with transaction.atomic():
         note = Note(
             recipient=recipient, made_by=actor, text=text, category=category, private=private,
-            deadline=deadline, created_at=now, changed_at=now,
+            deadline=deadline, created_at=now, changed_at=now, is_list=is_list,
         )
         try:
             note.full_clean(exclude=["public_id"])
         except ValidationError as exc:
             raise NotAllowed(_invalid_message(exc)) from exc
         note.save()
+        _set_items(note, text)
         _record(note, EventKind.POSTED, actor, now)
     return note
 
 
-def edit_note(actor, note, *, text=KEEP, category=KEEP, private=KEEP, deadline=KEEP, now):
+def edit_note(actor, note, *, text=KEEP, category=KEEP, private=KEEP, deadline=KEEP, is_list=KEEP, now):
     """Edit a note. A field passed as KEEP is taken from the row re-read inside the transaction."""
     member = _member(actor)
     with transaction.atomic():
@@ -129,6 +153,7 @@ def edit_note(actor, note, *, text=KEEP, category=KEEP, private=KEEP, deadline=K
         category = note.category if category is KEEP else category
         private = note.private if private is KEEP else private
         deadline = note.deadline if deadline is KEEP else deadline
+        is_list = note.is_list if is_list is KEEP else is_list
         if not may_change(actor, note):
             raise NotAllowed("Vous ne pouvez pas modifier cette note.")
         if note.withdrawn_at is not None:
@@ -146,6 +171,11 @@ def edit_note(actor, note, *, text=KEEP, category=KEEP, private=KEEP, deadline=K
             "deadline": note.deadline.isoformat() if note.deadline else None,
         }
         note.text, note.category, note.private, note.deadline = text, category, private, deadline
+        if note.for_parent:
+            note.private = False
+        if not is_list and note.is_list:
+            note.items.all().delete()
+        note.is_list = is_list
         if note.status == Status.ECHU and _echu_moment_ahead(deadline, now):
             note.status = Status.NOUVEAU
         note.changed_at = now
@@ -154,6 +184,7 @@ def edit_note(actor, note, *, text=KEEP, category=KEEP, private=KEEP, deadline=K
         except ValidationError as exc:
             raise NotAllowed(_invalid_message(exc)) from exc
         note.save()
+        _set_items(note, text)
         _record(note, EventKind.EDITED, actor, now, data={"old": old})
     return note
 
@@ -271,6 +302,7 @@ def reask_note(actor, note, *, comment, text=KEEP, deadline=KEEP, now):
         note.status = Status.NOUVEAU
         note.changed_at = now
         note.save(update_fields=["text", "deadline", "status", "changed_at"])
+        _set_items(note, text)
         _record(note, EventKind.REASKED, actor, now, comment=comment.strip(), data={"old": old} if old else {})
     return note
 
@@ -340,3 +372,27 @@ def mark_seen(user, note, *, now):
             return False
         _record(note, EventKind.SEEN, user, now)
     return True
+
+
+def tick_item(actor, item, done, *, now):
+    """Tick (or untick) one item of an accepted list note. Ticking the last one makes the note Fait."""
+    _member(actor)
+    with transaction.atomic():
+        note = _lock(item.note)
+        item = note.items.get(pk=item.pk)
+        _live(note)
+        if note.status != Status.ACCEPTE:
+            raise NotAllowed("La liste se coche une fois la note acceptée.")
+        if actor.pk not in {a.pk for a in answerers(note)}:
+            raise NotAllowed("Ce n'est pas à vous de cocher cette liste.")
+        if (item.done_at is not None) == done:
+            return item
+        item.done_at, item.done_by = (now, actor) if done else (None, None)
+        item.save(update_fields=["done_at", "done_by"])
+        _record(note, EventKind.ITEM_DONE if done else EventKind.ITEM_UNDONE, actor, now, comment=item.text)
+        if done and not note.items.filter(done_at__isnull=True).exists():
+            note.status = Status.FAIT
+            note.changed_at = now
+            note.save(update_fields=["status", "changed_at"])
+            _record(note, EventKind.ANSWERED, actor, now, status=Status.FAIT)
+    return item
