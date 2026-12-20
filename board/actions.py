@@ -361,8 +361,8 @@ def mark_seen(user, note, *, now):
     """Record « Vu » the first time someone on the answer side opens the note in this round. True if recorded.
 
     No notification and no change to `changed_at`: seeing is not a change."""
-    if user.pk not in {a.pk for a in answerers(note)} or note.withdrawn_at is not None:
-        return False
+    if user.pk == note.made_by_id or user.pk not in {a.pk for a in answerers(note)} or note.withdrawn_at is not None:
+        return False  # the maker reading their own note is not « Vu » (a note for a member without an account)
     with transaction.atomic():
         start = note.events.filter(kind__in=ROUND_STARTS).order_by("-at", "-id").first()
         seen = note.events.filter(kind=EventKind.SEEN, actor=user)

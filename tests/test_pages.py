@@ -85,7 +85,7 @@ def test_post_answer_flow(fam, client):
     answer_note(fam.papa.account, note, status="accepte", comment="Je la signe ce soir.", now=NOW)
     client_for(client, fam.ines)
     text = page_text(client.get(url(note)))
-    assert "Accepté — Papa · 17 déc. 19 h 42" in text
+    assert "Papa Accepté · 17 déc. 19 h 42" in text
     assert "pour samedi 19" in text  # « pour » is read by screen readers only
     assert "Je la signe ce soir." in text
 
@@ -168,7 +168,7 @@ def test_system_event_shows_babillard(fam, client):
     Event.objects.create(note=note, kind=EventKind.ECHU, actor=None, at=timezone.now())
     client_for(client, fam.lea)
     text = page_text(client.get(url(note)))
-    assert "Babillard ·" in text and "Quelqu'un" not in text
+    assert "Babillard Échue ·" in text and "Quelqu'un" not in text
 
 
 def test_too_long_text_is_french(fam, client):

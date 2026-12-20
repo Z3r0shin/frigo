@@ -88,7 +88,8 @@ def recipients(event):
     elif kind == EventKind.POSTED:
         found = _kid_account(note) | _parents() if note.made_by_parent else _parents()
     elif kind == EventKind.ANSWERED:
-        found = _kid_account(note) if _actor_is_parent(event) else _parents()
+        # Whoever asked hears the answer; when a parent answers for the kid (the shopping list), the kid hears too.
+        found = set(asker_side(note)) | (_kid_account(note) if _actor_is_parent(event) else set())
     elif kind == EventKind.ECHU:
         found = _kid_account(note) | _parents()
     elif kind == EventKind.WARNING_SENT:

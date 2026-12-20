@@ -193,3 +193,36 @@ def test_reasked_card_does_not_show_the_previous_answer(fam):
     client(fam.lea).post(url(note, "redemander/"), {"comment": "Je vais payer la moitié", "text": "", "deadline": ""})
     words = text_of(client(fam.maman).get("/"))
     assert "Nouveau · Papa" not in words and "Nouveau" in words
+
+
+def test_answer_by_a_parent_tells_the_parent_who_asked(fam):
+    from board.models import Notification
+    from board.shopping import buy_note
+
+    fam.achats.on_list = True
+    fam.achats.save()
+    note = post_note(fam.maman.account, recipient=fam.lea, text="Lait", category=fam.achats, private=False,
+                     deadline=None, now=NOW)
+    answer_note(fam.lea.account, note, status=Status.ACCEPTE, comment="", now=NOW)
+    Notification.objects.all().delete()
+    buy_note(fam.papa.account, note, now=NOW)
+    assert set(Notification.objects.values_list("recipient__username", flat=True)) == {"léa", "maman"}
+
+
+def test_answer_on_a_note_for_a_member_without_account_tells_the_maker(fam):
+    from board.models import Notification
+
+    note = post_note(fam.papa.account, recipient=fam.theo, text="Dentiste", category=fam.ecole, private=False,
+                     deadline=None, now=NOW)
+    Notification.objects.all().delete()
+    answer_note(fam.maman.account, note, status=Status.ACCEPTE, comment="", now=NOW)
+    assert set(Notification.objects.values_list("recipient__username", flat=True)) == {"papa"}
+
+
+def test_maker_opening_own_note_is_not_seen(fam):
+    note = post_note(fam.papa.account, recipient=fam.theo, text="Dentiste", category=fam.ecole, private=False,
+                     deadline=None, now=NOW)
+    client(fam.papa).get(url(note))
+    assert not Event.objects.filter(kind=EventKind.SEEN).exists()
+    client(fam.maman).get(url(note))
+    assert Event.objects.filter(kind=EventKind.SEEN, actor=fam.maman.account).count() == 1

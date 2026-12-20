@@ -437,7 +437,7 @@ def test_every_signed_in_account_reads_categories(fam):
     Category.objects.filter(pk=fam.ecole.pk).update(active=False)
     rows = as_user(fam.lea).get(f"{API}categories/").json()
     assert [(r["name"], r["active"]) for r in rows] == [("Achats", True), ("École", False), ("Activités", True)]
-    assert set(rows[0]) == {"id", "name", "order", "active"}
+    assert set(rows[0]) == {"id", "name", "order", "active", "on_list"}
 
 
 def test_categories_add_rename_reorder_retire(fam):
