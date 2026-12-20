@@ -173,16 +173,32 @@ def withdraw_note(actor, note, *, now):
     return note
 
 
+def real_explanation(text):
+    """The hidden rule for a refusal or a « Redemander »: a few real words, not "xxxxxxx".
+
+    Never shown to the family; the error messages only ask for an explanation."""
+    text = (text or "").strip()
+    return len(text) >= 7 and " " in text
+
+
+def _live(note):
+    if note.withdrawn_at is not None:
+        raise NotAllowed("Cette note est retirée.")
+    if note.closed_at is not None:
+        raise NotAllowed("Cette note est fermée.")
+
+
 def answer_note(actor, note, *, status, comment, now):
-    _member(actor)
+    member = _member(actor)
     if status not in ANSWER_STATUSES:
         raise NotAllowed("Réponse invalide.")
     with transaction.atomic():
         note = _lock(note)
         if actor.pk not in {a.pk for a in answerers(note)}:
             raise NotAllowed("Ce n'est pas à vous de répondre à cette note.")
-        if note.withdrawn_at is not None:
-            raise NotAllowed("Cette note est retirée.")
+        _live(note)
+        if status == Status.REFUSE and not member.is_parent and note.made_by_parent and not real_explanation(comment):
+            raise NotAllowed("Explique ta réponse.")
         note.status = status
         note.changed_at = now
         fields = ["status", "changed_at"]
@@ -191,4 +207,87 @@ def answer_note(actor, note, *, status, comment, now):
             fields.append("first_answered_at")
         note.save(update_fields=fields)
         _record(note, EventKind.ANSWERED, actor, now, status=status, comment=comment)
+    return note
+
+
+def can_settle(user, note):
+    """May this account use « D'accord » or « Redemander »: a refused, live note, on its asking side.
+
+    A note for a member without an account has none: the parents are both its asker and its answer side."""
+    return (
+        note.status == Status.REFUSE
+        and note.withdrawn_at is None
+        and note.closed_at is None
+        and note.recipient.account_id is not None
+        and user.pk in {u.pk for u in asker_side(note)}
+    )
+
+
+def _check_settle(actor, note):
+    _live(note)
+    if note.status != Status.REFUSE:
+        raise NotAllowed("Cette note n'a pas été refusée.")
+    if not can_settle(actor, note):
+        raise NotAllowed("Ce n'est pas à vous de régler cette note.")
+
+
+def accept_refusal(actor, note, *, now):
+    """« D'accord »: the asker accepts the refusal; the note is closed and stays Refusé."""
+    _member(actor)
+    with transaction.atomic():
+        note = _lock(note)
+        _check_settle(actor, note)
+        note.closed_at = now
+        note.changed_at = now
+        note.save(update_fields=["closed_at", "changed_at"])
+        _record(note, EventKind.REFUSAL_OK, actor, now)
+    return note
+
+
+def reask_note(actor, note, *, comment, text=KEEP, deadline=KEEP, now):
+    """« Redemander »: back to Nouveau with a required explanation, optionally a new text or deadline."""
+    member = _member(actor)
+    with transaction.atomic():
+        note = _lock(note)
+        _check_settle(actor, note)
+        if not member.is_parent and note.reask_blocked:
+            raise NotAllowed("Redemander n'est plus possible pour cette note.")
+        if not real_explanation(comment):
+            raise NotAllowed("Explique ta demande.")
+        text = note.text if text is KEEP else text
+        deadline = note.deadline if deadline is KEEP else deadline
+        if deadline != note.deadline:
+            _check_deadline(deadline, now)
+        elif deadline is not None and deadline < _local_date(now) + timedelta(days=1):
+            raise NotAllowed("L'échéance est passée : choisissez-en une nouvelle ou retirez-la.")
+        if not (text or "").strip():
+            raise NotAllowed("La note est incomplète ou invalide.")
+        old = {}
+        if text != note.text:
+            old["text"] = note.text
+        if deadline != note.deadline:
+            old["deadline"] = note.deadline.isoformat() if note.deadline else None
+        note.text, note.deadline = text, deadline
+        note.status = Status.NOUVEAU
+        note.changed_at = now
+        note.save(update_fields=["text", "deadline", "status", "changed_at"])
+        _record(note, EventKind.REASKED, actor, now, comment=comment.strip(), data={"old": old} if old else {})
+    return note
+
+
+def set_reask_blocked(actor, note, blocked, *, now):
+    """A parent blocks (or unblocks) the kid's « Redemander » on the kid's own note."""
+    member = _member(actor)
+    if not member.is_parent:
+        raise NotAllowed("Seul un parent peut bloquer Redemander.")
+    with transaction.atomic():
+        note = _lock(note)
+        _live(note)
+        if note.made_by_parent or note.for_parent or note.recipient.account_id is None:
+            raise NotAllowed("Redemander ne se bloque que sur la note d'un enfant.")
+        if note.reask_blocked == blocked:
+            return note
+        note.reask_blocked = blocked
+        note.save(update_fields=["reask_blocked"])
+        _record(note, EventKind.REASK_BLOCKED if blocked else EventKind.REASK_UNBLOCK, actor, now)
     return note

@@ -28,6 +28,14 @@ class EventKind(models.TextChoices):
     ANSWERED = "answered", "Répondue"
     ECHU = "echu", "Échue"
     WARNING_SENT = "warning_sent", "Rappel envoyé"
+    REFUSAL_OK = "refusal_ok", "Refus accepté"
+    REASKED = "reasked", "Redemandée"
+    REASK_BLOCKED = "reask_blocked", "Redemander bloqué"
+    REASK_UNBLOCK = "reask_unblock", "Redemander débloqué"
+    COMMENTED = "commented", "Commentaire"
+    SEEN = "seen", "Vue"
+    ITEM_DONE = "item_done", "Élément coché"
+    ITEM_UNDONE = "item_undone", "Élément décoché"
 
 
 COLOR_PATTERN = r"^#[0-9a-fA-F]{6}\Z"  # \Z, not $: $ also matches before a final newline
@@ -120,6 +128,10 @@ class Note(models.Model):
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.NOUVEAU)
     withdrawn_at = models.DateTimeField(null=True, blank=True)
     first_answered_at = models.DateTimeField(null=True, blank=True)
+    # « D'accord »: the asker accepted the refusal; the note takes no further answer, comment or « Redemander ».
+    closed_at = models.DateTimeField(null=True, blank=True)
+    # A parent stopped the kid from using « Redemander » on this note (until unblocked).
+    reask_blocked = models.BooleanField(default=False)
     created_at = models.DateTimeField(default=timezone.now)
     changed_at = models.DateTimeField(default=timezone.now)
 
