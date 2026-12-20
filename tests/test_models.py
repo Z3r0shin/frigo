@@ -33,7 +33,7 @@ def category(db):
 
 @pytest.fixture
 def note(lea, papa, category):
-    return Note.objects.create(kid=lea, made_by=papa.account, text="Ranger", category=category)
+    return Note.objects.create(recipient=lea, made_by=papa.account, text="Ranger", category=category)
 
 
 def test_note_defaults(note):
@@ -45,7 +45,7 @@ def test_note_defaults(note):
 
 
 def test_note_made_by_kid(lea, category):
-    n = Note.objects.create(kid=lea, made_by=lea.account, text="Salut", category=category)
+    n = Note.objects.create(recipient=lea, made_by=lea.account, text="Salut", category=category)
     assert n.made_by_parent is False
 
 
@@ -113,11 +113,11 @@ def test_member_with_notes_cannot_be_deleted(note, lea):
         lea.delete()
 
 
-def test_note_kid_must_be_kid_role(papa, category):
-    n = Note(kid=papa, made_by=papa.account, text="x", category=category)
-    with pytest.raises(ValidationError) as exc:
-        n.full_clean()
-    assert "kid" in exc.value.message_dict
+def test_note_may_be_for_a_parent(papa, category):
+    # Since v.0.6 a note is for any member; who may post for whom is checked in post_note.
+    n = Note(recipient=papa, made_by=papa.account, text="x", category=category)
+    n.full_clean()
+    assert n.for_parent
 
 
 def test_note_kid_kid_role_is_valid(note):
@@ -164,7 +164,7 @@ def test_bare_actor_account_cannot_be_deleted(note):
 
 def test_bare_made_by_account_cannot_be_deleted(lea, category):
     bare = User.objects.create_user("bare2", password="x")
-    Note.objects.create(kid=lea, made_by=bare, text="x", category=category)
+    Note.objects.create(recipient=lea, made_by=bare, text="x", category=category)
     with pytest.raises(ProtectedError):
         bare.delete()
 
@@ -176,7 +176,7 @@ def test_member_of_account_without_member(db):
 
 def test_made_by_parent_without_member(lea, category):
     bare = User.objects.create_superuser("root", password="x")
-    n = Note.objects.create(kid=lea, made_by=bare, text="x", category=category)
+    n = Note.objects.create(recipient=lea, made_by=bare, text="x", category=category)
     assert n.made_by_parent is False
 
 

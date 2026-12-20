@@ -17,7 +17,7 @@ WAITING = (Status.NOUVEAU, Status.ECHU)
 
 def _with_cards(queryset):
     events = Event.objects.select_related("actor__member").order_by("-at", "-id")
-    return queryset.select_related("kid", "category", "made_by__member").prefetch_related(
+    return queryset.select_related("recipient", "category", "made_by__member").prefetch_related(
         Prefetch("events", queryset=events, to_attr="events_newest")
     )
 
@@ -117,7 +117,7 @@ def note_new(request):
         try:
             note = post_note(
                 user,
-                kid=data["kid"] if member.is_parent else member,
+                recipient=data["recipient"] if member.is_parent else member,
                 text=data["text"],
                 category=data["category"],
                 private=data["private"],

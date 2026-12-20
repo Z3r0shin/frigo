@@ -1,9 +1,9 @@
 {% load qc %}{% with maker=note|maker_member %}
 <article class="note status-{{ note.status }}{% if note.withdrawn_at %} withdrawn{% endif %}{% if note.by_parent %} by-parent{% endif %}" style="{{ note|note_style }}">
-  <a class="note-link" href="{% url 'note' note.public_id %}" aria-label="Ouvrir la note de {{ note.kid.name }}"></a>
+  <a class="note-link" href="{% url 'note' note.public_id %}" aria-label="Ouvrir la note de {{ note.recipient.name }}"></a>
   {% if note.by_parent %}<span class="by-tab"><span class="sr-only">de </span>{{ note.maker_name }}</span>{% endif %}
   <header class="note-head">
-    <span class="who">{{ note.kid.name }}</span>
+    <span class="who">{{ note.recipient.name }}</span>
     <span class="cat">{{ note.category.name }}</span>
     {% if note.private %}<svg class="icon small" role="img" aria-label="privée"><use href="#i-lock"/></svg>{% endif %}
   </header>

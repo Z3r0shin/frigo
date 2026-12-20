@@ -183,7 +183,7 @@ def test_push_payload_has_no_note_text(fam, push_ready, django_capture_on_commit
     subscribe(fam.lea, "https://fcm.googleapis.com/2")
     with mock.patch("board.notify.webpush") as wp:
         with django_capture_on_commit_callbacks(execute=True):
-            n = post_note(fam.lea.account, kid=fam.lea, text=SECRET, category=fam.achats,
+            n = post_note(fam.lea.account, recipient=fam.lea, text=SECRET, category=fam.achats,
                            private=False, deadline=None, now=NOW)
             answer_note(fam.papa.account, n, status=Status.FAIT, comment=SECRET, now=NOW)
             withdraw_note(fam.lea.account, n, now=NOW)
@@ -196,7 +196,7 @@ def test_action_pushes_only_after_commit(fam, push_ready, django_capture_on_comm
     subscribe(fam.papa)
     with mock.patch("board.notify.webpush") as wp:
         with django_capture_on_commit_callbacks(execute=False) as callbacks:
-            post_note(fam.lea.account, kid=fam.lea, text="x", category=fam.achats,
+            post_note(fam.lea.account, recipient=fam.lea, text="x", category=fam.achats,
                       private=False, deadline=None, now=NOW)
         assert wp.call_count == 0
         for cb in callbacks:

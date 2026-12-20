@@ -39,7 +39,7 @@ def test_sibling_cannot_see_private_anywhere(fam, client):
 
 
 def test_withdrawn_leaves_en_attente(fam, client):
-    note = post_note(fam.lea.account, kid=fam.lea, text="Un mot", category=fam.achats, private=False,
+    note = post_note(fam.lea.account, recipient=fam.lea, text="Un mot", category=fam.achats, private=False,
                      deadline=None, now=timezone.now())
     client_for(client, fam.lea)
     from board.views.pages import board_sections
@@ -52,9 +52,9 @@ def test_withdrawn_leaves_en_attente(fam, client):
 
 
 def test_answer_form_only_for_answerer(fam, client):
-    from_papa = post_note(fam.papa.account, kid=fam.lea, text="Range ta chambre", category=fam.ecole,
+    from_papa = post_note(fam.papa.account, recipient=fam.lea, text="Range ta chambre", category=fam.ecole,
                           private=False, deadline=None, now=NOW)
-    from_lea = post_note(fam.lea.account, kid=fam.lea, text="Des crayons", category=fam.achats,
+    from_lea = post_note(fam.lea.account, recipient=fam.lea, text="Des crayons", category=fam.achats,
                          private=False, deadline=None, now=NOW)
     marker = 'action="' + url(from_papa, "repondre/")
     marker2 = 'action="' + url(from_lea, "repondre/")
@@ -73,14 +73,14 @@ def test_answer_form_only_for_answerer(fam, client):
 def test_parent_form_has_kid_choice(fam, client):
     client_for(client, fam.papa)
     html = client.get("/notes/nouvelle/").content.decode()
-    assert 'name="kid"' in html and "Théo" in html
+    assert 'name="recipient"' in html and "Théo" in html
     client.logout()
     client_for(client, fam.lea)
-    assert 'name="kid"' not in client.get("/notes/nouvelle/").content.decode()
+    assert 'name="recipient"' not in client.get("/notes/nouvelle/").content.decode()
 
 
 def test_post_answer_flow(fam, client):
-    note = post_note(fam.ines.account, kid=fam.ines, text="Signer ma dictée", category=fam.ecole,
+    note = post_note(fam.ines.account, recipient=fam.ines, text="Signer ma dictée", category=fam.ecole,
                      private=False, deadline=date(2026, 12, 19), now=NOW)
     answer_note(fam.papa.account, note, status="accepte", comment="Je la signe ce soir.", now=NOW)
     client_for(client, fam.ines)
@@ -121,7 +121,7 @@ def test_not_allowed_is_french_403(fam, client):
 
 
 def test_answer_post_and_edit_flow(fam, client):
-    note = post_note(fam.lea.account, kid=fam.lea, text="Un mot", category=fam.achats, private=False,
+    note = post_note(fam.lea.account, recipient=fam.lea, text="Un mot", category=fam.achats, private=False,
                      deadline=None, now=timezone.now())
     client_for(client, fam.lea)
     r = client.post(url(note, "modifier/"), {"text": "Un autre mot", "category": fam.ecole.pk})
@@ -146,7 +146,7 @@ def test_non_maker_post_to_edit_is_403_even_with_invalid_data(fam, client):
 
 
 def test_answered_note_edit_is_403(fam, client):
-    note = post_note(fam.lea.account, kid=fam.lea, text="Un mot", category=fam.achats, private=False,
+    note = post_note(fam.lea.account, recipient=fam.lea, text="Un mot", category=fam.achats, private=False,
                      deadline=None, now=timezone.now())
     answer_note(fam.papa.account, note, status="accepte", comment="", now=timezone.now())
     client_for(client, fam.lea)
@@ -177,9 +177,9 @@ def test_too_long_text_is_french(fam, client):
     assert r.status_code == 200 and "trop long" in r.content.decode()
 
 
-def test_kid_select_placeholder(fam, client):
+def test_recipient_select_placeholder(fam, client):
     client_for(client, fam.papa)
-    assert "Choisir un enfant" in client.get("/notes/nouvelle/").content.decode()
+    assert "Choisir une personne" in client.get("/notes/nouvelle/").content.decode()
 
 def page_text(response):
     """The page's visible words, tags removed and spaces collapsed."""

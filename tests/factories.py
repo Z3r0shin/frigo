@@ -33,7 +33,7 @@ def make_family():
 def make_note(kid, made_by, category, text="Un mot", private=False, **extra):
     """A note straight in the database (no action, no event). made_by is a Member or a user."""
     account = getattr(made_by, "account", made_by)
-    return Note.objects.create(kid=kid, made_by=account, text=text, category=category, private=private, **extra)
+    return Note.objects.create(recipient=kid, made_by=account, text=text, category=category, private=private, **extra)
 
 
 def at(year, month, day, hour=12):

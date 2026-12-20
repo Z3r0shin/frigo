@@ -42,14 +42,12 @@ def _echu_moment_ahead(deadline, now):
 
 def _invalid_message(exc):
     """A fixed Quebec French message for a model validation error (the model's own texts are English)."""
-    if "kid" in getattr(exc, "error_dict", {}):
-        return "La note doit être destinée à un enfant."
     return "La note est incomplète ou invalide."
 
 
 def _lock(note):
     """Re-read the note inside the transaction (a no-op lock on SQLite, where IMMEDIATE does the locking)."""
-    return Note.objects.select_for_update().select_related("kid", "made_by", "category").get(pk=note.pk)
+    return Note.objects.select_for_update().select_related("recipient", "made_by", "category").get(pk=note.pk)
 
 
 def _record(note, kind, actor, now, **fields):
@@ -60,36 +58,57 @@ def _record(note, kind, actor, now, **fields):
 
 # Actions rely on may_change/answerers excluding siblings; views must fetch the note via get_visible_note first.
 def may_change(user, note):
-    """May this account edit or withdraw the note: the maker, or any parent when a parent made it."""
+    """May this account edit or withdraw the note: the maker, or any parent when a parent made it for a kid.
+
+    A note between the parents belongs to its maker alone: the recipient parent answers it, never edits it."""
     member = member_of(user)
     if member is None:
         return False
-    return note.made_by_id == user.pk or (member.is_parent and note.made_by_parent)
+    if note.made_by_id == user.pk:
+        return True
+    return member.is_parent and note.made_by_parent and not note.for_parent
+
+
+def _active_parents():
+    return list(get_user_model().objects.filter(member__role=Role.PARENT, is_active=True).order_by("pk"))
+
+
+def asker_side(note):
+    """The active accounts on the asking side: those who may edit or withdraw it (see may_change)."""
+    candidates = _active_parents()
+    if note.made_by not in candidates:
+        candidates.append(note.made_by)
+    return sorted((u for u in candidates if u.is_active and may_change(u, note)), key=lambda u: u.pk)
 
 
 def answerers(note):
     """The accounts that may answer: the other side from whoever made the note."""
-    parents = list(
-        get_user_model().objects.filter(member__role=Role.PARENT, is_active=True).order_by("pk")
-    )
+    if note.for_parent:
+        account = note.recipient.account
+        return [account] if account is not None and account.is_active else []
+    parents = _active_parents()
     if not note.made_by_parent:
         return parents
-    kid_account = note.kid.account
+    kid_account = note.recipient.account
     if kid_account is not None and kid_account.is_active:
         return [kid_account]
     return parents
 
 
-def post_note(actor, *, kid, text, category, private, deadline, now):
+def post_note(actor, *, recipient, text, category, private, deadline, now):
     member = _member(actor)
-    if not member.is_parent and kid.pk != member.pk:
+    if not member.is_parent and recipient.pk != member.pk:
         raise NotAllowed("Un enfant ne peut publier que pour lui-même.")
+    if member.is_parent and recipient.pk == member.pk:
+        raise NotAllowed("Choisissez à qui est destinée la note.")
+    if recipient.role == Role.PARENT:
+        private = False  # a note between the parents is hidden from the kids anyway
     if not category.active:
         raise NotAllowed("Cette catégorie est retirée.")
     _check_deadline(deadline, now)
     with transaction.atomic():
         note = Note(
-            kid=kid, made_by=actor, text=text, category=category, private=private,
+            recipient=recipient, made_by=actor, text=text, category=category, private=private,
             deadline=deadline, created_at=now, changed_at=now,
         )
         try:

@@ -80,7 +80,7 @@ def test_history_personne_options_are_kids_only(fam, client):
 
 
 def test_bell_count_and_read(fam, client):
-    note = post_note(fam.lea.account, kid=fam.lea, text="Un mot", category=fam.achats, private=False,
+    note = post_note(fam.lea.account, recipient=fam.lea, text="Un mot", category=fam.achats, private=False,
                      deadline=None, now=timezone.now())
     login(client, fam.papa)
     assert unread_count(fam.papa.account) == 1
@@ -93,9 +93,9 @@ def test_bell_count_and_read(fam, client):
 
 
 def test_bell_list_newest_first_and_header_badge(fam, client):
-    post_note(fam.lea.account, kid=fam.lea, text="Premier", category=fam.achats, private=False,
+    post_note(fam.lea.account, recipient=fam.lea, text="Premier", category=fam.achats, private=False,
               deadline=None, now=timezone.now())
-    post_note(fam.zoe.account, kid=fam.zoe, text="Second", category=fam.achats, private=False,
+    post_note(fam.zoe.account, recipient=fam.zoe, text="Second", category=fam.achats, private=False,
               deadline=None, now=timezone.now())
     login(client, fam.papa)
     body = client.get("/cloche/").content.decode()
@@ -105,7 +105,7 @@ def test_bell_list_newest_first_and_header_badge(fam, client):
 
 
 def test_bell_only_own_notifications(fam, client):
-    post_note(fam.lea.account, kid=fam.lea, text="Un mot", category=fam.achats, private=False,
+    post_note(fam.lea.account, recipient=fam.lea, text="Un mot", category=fam.achats, private=False,
               deadline=None, now=timezone.now())
     notification = Notification.objects.get(recipient=fam.papa.account)
     login(client, fam.maman)
@@ -115,11 +115,11 @@ def test_bell_only_own_notifications(fam, client):
 
 
 def test_bell_hidden_note_cannot_be_opened(fam, client):
-    note = post_note(fam.maman.account, kid=fam.lea, text="Pour Léa", category=fam.achats, private=False,
+    note = post_note(fam.maman.account, recipient=fam.lea, text="Pour Léa", category=fam.achats, private=False,
                      deadline=None, now=timezone.now())
     notification = Notification.objects.get(recipient=fam.lea.account)
     note.private = True
-    note.kid = fam.zoe
+    note.recipient = fam.zoe
     note.save()
     login(client, fam.lea)
     assert unread_count(fam.lea.account) == 0
@@ -132,7 +132,7 @@ def test_bell_hidden_note_cannot_be_opened(fam, client):
 
 def test_bell_pagination(fam, client):
     for i in range(60):
-        post_note(fam.lea.account, kid=fam.lea, text=f"n{i}", category=fam.achats, private=False,
+        post_note(fam.lea.account, recipient=fam.lea, text=f"n{i}", category=fam.achats, private=False,
                   deadline=None, now=timezone.now())
     login(client, fam.papa)
     assert client.get("/cloche/").content.decode().count('class="bell-item') == 50

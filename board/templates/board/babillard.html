@@ -3,7 +3,7 @@
 {% block content %}
 <section>
   <h2 class="section-title">En attente</h2>
-  {% regroup en_attente|dictsort:"kid.pk" by kid as groups %}
+  {% regroup en_attente|dictsort:"recipient.group_key" by recipient as groups %}
   {% for g in groups %}
   <div class="kid-group" style="{{ g.grouper|dot_style }}">
     <h3 class="kid-label">{{ g.grouper.name }}</h3>
@@ -13,7 +13,7 @@
 </section>
 <section>
   <h2 class="section-title">Récemment modifiés</h2>
-  {% regroup recents|dictsort:"kid.pk" by kid as groups %}
+  {% regroup recents|dictsort:"recipient.group_key" by recipient as groups %}
   {% for g in groups %}
   <div class="kid-group" style="{{ g.grouper|dot_style }}">
     <h3 class="kid-label">{{ g.grouper.name }}</h3>

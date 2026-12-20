@@ -18,12 +18,12 @@ def category_json(category):
 
 
 def note_json(note, user):
-    """A note as the API shows it. `note` comes from pages._with_cards (kid, category, made_by, events loaded)."""
+    """A note as the API shows it. `note` comes from pages._with_cards (recipient, category, made_by, events loaded)."""
     _decorate(note, user)
     answers = [e for e in note.events_newest if e.kind == EventKind.ANSWERED]
     return {
         "id": str(note.public_id),
-        "kid": {"id": note.kid_id, "name": note.kid.name},
+        "recipient": {"id": note.recipient_id, "name": note.recipient.name},
         "made_by": {"name": note.maker_name, "is_parent": note.by_parent},
         "text": note.text,
         "category": {"id": note.category_id, "name": note.category.name, "active": note.category.active},
@@ -62,7 +62,7 @@ def notification_json(item):
 
 
 class NoteInput(serializers.Serializer):
-    kid = serializers.PrimaryKeyRelatedField(queryset=Member.objects.filter(role=Role.KID), required=False)
+    recipient = serializers.PrimaryKeyRelatedField(queryset=Member.objects.all(), required=False)
     text = serializers.CharField(max_length=MAX_TEXT)
     category = serializers.PrimaryKeyRelatedField(queryset=Category.objects.all())
     private = serializers.BooleanField(required=False)

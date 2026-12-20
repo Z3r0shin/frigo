@@ -65,6 +65,11 @@ class Member(models.Model):
     def is_parent(self):
         return self.role == Role.PARENT
 
+    @property
+    def group_key(self):
+        """Board order of the per-person groups: kids first, then the parents."""
+        return (1 if self.is_parent else 0, self.pk)
+
     def clean(self):
         shades = self.shades
         bad = not isinstance(shades, dict) or any(
@@ -106,7 +111,7 @@ class Category(models.Model):
 
 class Note(models.Model):
     public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
-    kid = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="notes")
+    recipient = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="notes")  # « Pour »: any member
     made_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="notes_made")
     text = models.TextField()
     category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name="notes")
@@ -119,18 +124,17 @@ class Note(models.Model):
     changed_at = models.DateTimeField(default=timezone.now)
 
     def __str__(self):
-        return f"{self.kid} : {self.text[:30]}"
+        return f"{self.recipient} : {self.text[:30]}"
 
     @property
     def made_by_parent(self):
         member = member_of(self.made_by)
         return member is not None and member.is_parent
 
-    def clean(self):
-        super().clean()
-        # A database constraint cannot check another table, so the rule lives here.
-        if self.kid_id is not None and self.kid.role != Role.KID:
-            raise ValidationError({"kid": "The note's kid must be a member with the kid role."})
+    @property
+    def for_parent(self):
+        """A note between the parents: kids never see it."""
+        return self.recipient.role == Role.PARENT
 
 
 class Event(models.Model):

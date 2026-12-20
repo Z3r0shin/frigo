@@ -26,7 +26,7 @@ def fam():
 
 
 def post(fam, actor, kid, **kw):
-    args = dict(kid=kid, text="Un mot", category=fam.achats, private=False, deadline=None, now=NOW)
+    args = dict(recipient=kid, text="Un mot", category=fam.achats, private=False, deadline=None, now=NOW)
     args.update(kw)
     return post_note(actor.account, **args)
 
@@ -46,24 +46,25 @@ def test_post_writes_posted_event(fam):
 def test_kid_posts_only_for_self(fam):
     with pytest.raises(NotAllowed):
         post(fam, fam.lea, fam.zoe)
-    assert post(fam, fam.lea, fam.lea).kid == fam.lea
+    assert post(fam, fam.lea, fam.lea).recipient == fam.lea
 
 
-def test_post_for_a_parent_as_kid_refused(fam):
+def test_post_for_oneself_as_parent_refused(fam):
+    # Since v.0.6 a parent may post for the other parent (tests/test_parent_notes.py), never for themself.
     with pytest.raises(NotAllowed):
-        post(fam, fam.papa, fam.maman)
+        post(fam, fam.papa, fam.papa)
 
 
 def test_account_without_member_refused(fam, django_user_model):
     stray = django_user_model.objects.create_user(username="stray", password="Abcdef1!")
     with pytest.raises(NotAllowed):
-        post_note(stray, kid=fam.lea, text="x", category=fam.achats, private=False, deadline=None, now=NOW)
+        post_note(stray, recipient=fam.lea, text="x", category=fam.achats, private=False, deadline=None, now=NOW)
 
 
 def test_parent_posts_for_any_kid(fam):
     for kid in (fam.ines, fam.theo):
         note = post(fam, fam.papa, kid)
-        assert note.made_by == fam.papa.account and note.kid == kid and note.made_by_parent
+        assert note.made_by == fam.papa.account and note.recipient == kid and note.made_by_parent
 
 
 def test_answerers(fam):
@@ -267,11 +268,6 @@ def test_validation_error_message_is_french(fam, monkeypatch):
     with pytest.raises(NotAllowed) as e:
         post(fam, fam.papa, fam.lea, text="")
     assert "invalide" in str(e.value)
-    fam.theo.role = "parent"
-    fam.theo.save()
-    with pytest.raises(NotAllowed) as e:
-        post(fam, fam.papa, fam.theo)
-    assert "enfant" in str(e.value)
 
 
 def test_edit_keep_takes_omitted_fields_from_the_locked_row(fam):

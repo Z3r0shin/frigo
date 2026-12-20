@@ -73,7 +73,7 @@ past = now - timedelta(days=3)
 
 
 def post(by, kid, text, category, private=False, deadline=None, at=now):
-    return post_note(by.account, kid=kid, text=text, category=category, private=private, deadline=deadline, now=at)
+    return post_note(by.account, recipient=kid, text=text, category=category, private=private, deadline=deadline, now=at)
 
 
 def answer(by, note, status, comment=""):

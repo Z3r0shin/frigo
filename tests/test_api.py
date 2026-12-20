@@ -33,7 +33,7 @@ def note_url(note, tail=""):
 
 
 def post_note_json(client, fam, **extra):
-    data = {"kid": fam.lea.pk, "text": "Ranger ta chambre", "category": fam.achats.pk, **extra}
+    data = {"recipient": fam.lea.pk, "text": "Ranger ta chambre", "category": fam.achats.pk, **extra}
     return client.post(f"{API}notes/", data, format="json")
 
 
@@ -106,7 +106,7 @@ def test_kid_posts_and_json_never_shows_database_ids(fam):
     body = response.json()
     note = fam.lea.notes.get()
     assert body["id"] == str(note.public_id)
-    assert body["kid"] == {"id": fam.lea.pk, "name": "Léa"}
+    assert body["recipient"] == {"id": fam.lea.pk, "name": "Léa"}
     assert body["made_by"] == {"name": "Léa", "is_parent": False}
     assert body["text"] == "Ranger ta chambre"
     assert body["category"]["name"] == "Achats"
@@ -119,19 +119,19 @@ def test_kid_without_kid_field_posts_for_self(fam):
     response = as_user(fam.lea).post(
         f"{API}notes/", {"text": "Salut", "category": fam.achats.pk}, format="json"
     )
-    assert response.status_code == 201 and response.json()["kid"]["name"] == "Léa"
+    assert response.status_code == 201 and response.json()["recipient"]["name"] == "Léa"
 
 
 def test_parent_posts_for_a_kid_and_needs_a_kid(fam):
     parent = as_user(fam.papa)
-    body = post_note_json(parent, fam, kid=fam.theo.pk).json()
-    assert body["kid"]["name"] == "Théo" and body["made_by"] == {"name": "Papa", "is_parent": True}
+    body = post_note_json(parent, fam, recipient=fam.theo.pk).json()
+    assert body["recipient"]["name"] == "Théo" and body["made_by"] == {"name": "Papa", "is_parent": True}
     missing = parent.post(f"{API}notes/", {"text": "x", "category": fam.achats.pk}, format="json")
     assert missing.status_code == 400 and "detail" in missing.json()
 
 
 def test_post_rejects_bad_input_with_french_detail(fam):
-    response = as_user(fam.papa).post(f"{API}notes/", {"kid": fam.lea.pk, "category": fam.achats.pk}, format="json")
+    response = as_user(fam.papa).post(f"{API}notes/", {"recipient": fam.lea.pk, "category": fam.achats.pk}, format="json")
     assert response.status_code == 400
     assert isinstance(response.json()["detail"], str) and response.json()["detail"]
 
@@ -231,7 +231,7 @@ def test_withdraw(fam):
 
 
 def test_kid_cannot_post_for_a_sibling(fam):
-    assert post_note_json(as_user(fam.lea), fam, kid=fam.zoe.pk).status_code == 403
+    assert post_note_json(as_user(fam.lea), fam, recipient=fam.zoe.pk).status_code == 403
     assert not Event.objects.exists()
 
 
@@ -581,12 +581,12 @@ def test_patch_ignores_kid_status_and_made_by(fam):
     note = make_note(fam.lea, fam.lea, fam.achats, text="avant")
     response = as_user(fam.lea).patch(
         note_url(note),
-        {"text": "après", "kid": fam.zoe.pk, "status": "fait", "made_by": {"name": "Papa"}, "id": "x"},
+        {"text": "après", "recipient": fam.zoe.pk, "status": "fait", "made_by": {"name": "Papa"}, "id": "x"},
         format="json",
     )
     assert response.status_code == 200
     note.refresh_from_db()
-    assert (note.kid, note.status, note.made_by, note.text) == (fam.lea, "nouveau", fam.lea.account, "après")
+    assert (note.recipient, note.status, note.made_by, note.text) == (fam.lea, "nouveau", fam.lea.account, "après")
 
 
 def test_patch_keeps_fields_changed_by_a_concurrent_edit(fam, monkeypatch):

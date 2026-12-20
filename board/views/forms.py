@@ -8,7 +8,7 @@ from board.models import Category, Member, Role
 
 
 class NoteForm(forms.Form):
-    kid = forms.ModelChoiceField(queryset=Member.objects.none(), required=False, label="Pour")
+    recipient = forms.ModelChoiceField(queryset=Member.objects.none(), required=False, label="Pour")
     text = forms.CharField(
         label="Note",
         widget=forms.Textarea(attrs={"rows": 4, "maxlength": 2000}),
@@ -35,11 +35,12 @@ class NoteForm(forms.Form):
             categories = Category.objects.filter(active=True) | Category.objects.filter(pk=note.category_id)
         self.fields["category"].queryset = categories.distinct()
         if member is not None and member.is_parent and note is None:
-            self.fields["kid"].queryset = Member.objects.filter(role=Role.KID).order_by("name")
-            self.fields["kid"].required = True
-            self.fields["kid"].empty_label = "Choisir un enfant"
+            # Kids first, then the other parent; never the poster.
+            self.fields["recipient"].queryset = Member.objects.exclude(pk=member.pk).order_by("role", "name")
+            self.fields["recipient"].required = True
+            self.fields["recipient"].empty_label = "Choisir une personne"
         else:
-            del self.fields["kid"]
+            del self.fields["recipient"]
 
     def clean_deadline(self):
         deadline = self.cleaned_data["deadline"]

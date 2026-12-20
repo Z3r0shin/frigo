@@ -20,7 +20,7 @@ def _hex_of(member):
 @register.filter
 def note_style(note):
     """CSS variables for a card: the child's shades and text colours and, for a parent's note, the outline."""
-    kid = note.kid
+    kid = note.recipient
     s = colors.member_shades(_hex_of(kid), getattr(kid, "shades", None))
     parts = []
     for key in ("new", "yes", "done", "no"):

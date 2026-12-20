@@ -14,7 +14,7 @@ def bell_page(user, number):
     """One page of the bell: notifications of notes the user may still see, newest first, each with a title."""
     notifications = (
         Notification.objects.filter(recipient=user, event__note__in=visible_notes(user))
-        .select_related("event__note__kid", "event__note__made_by__member", "event__actor__member")
+        .select_related("event__note__recipient", "event__note__made_by__member", "event__actor__member")
         .order_by("-event__at", "-id")
     )
     page = Paginator(notifications, PER_PAGE).get_page(number)

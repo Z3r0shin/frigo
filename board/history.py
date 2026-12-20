@@ -26,7 +26,7 @@ def history_notes(user, *, personne=None, statut=None, categorie=None, du=None, 
     """Notes the user may see, filtered. `du`/`au` are local dates (inclusive) on created_at."""
     notes = visible_notes(user)
     if (kid := _int(personne)) is not None:
-        notes = notes.filter(kid_id=kid)
+        notes = notes.filter(recipient_id=kid)
     if statut == WITHDRAWN:
         notes = notes.filter(withdrawn_at__isnull=False)
     elif statut in STATUSES:

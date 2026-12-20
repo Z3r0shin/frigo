@@ -91,11 +91,11 @@ class NoteList(APIView):
         serializer = NoteInput(data=_body(request))
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        kid = data.get("kid") or (None if member.is_parent else member)
-        if kid is None:
-            raise ValidationError("Ce champ est obligatoire : kid.")
+        recipient = data.get("recipient") or (None if member.is_parent else member)
+        if recipient is None:
+            raise ValidationError("Ce champ est obligatoire : recipient.")
         note = post_note(
-            user, kid=kid, text=data["text"], category=data["category"], private=data.get("private", False),
+            user, recipient=recipient, text=data["text"], category=data["category"], private=data.get("private", False),
             deadline=data.get("deadline"), now=timezone.now(),
         )
         return Response(_fresh(note, user), status=http.HTTP_201_CREATED)

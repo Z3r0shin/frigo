@@ -37,7 +37,7 @@ def _tick_note(pk, now, hour):
         # Re-read inside the transaction: an answer, withdrawal or edit that landed meanwhile wins.
         note = (
             Note.objects.select_for_update()
-            .select_related("kid", "made_by")
+            .select_related("recipient", "made_by")
             .filter(pk=pk, status=Status.NOUVEAU, withdrawn_at__isnull=True, deadline__isnull=False)
             .first()
         )

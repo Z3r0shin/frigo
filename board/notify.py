@@ -50,7 +50,7 @@ def _parents():
 
 
 def _kid_account(note):
-    account = note.kid.account
+    account = note.recipient.account
     return {account} if account is not None and account.is_active else set()
 
 
@@ -63,8 +63,19 @@ def recipients(event):
     """The accounts to tell about the event, never its actor."""
     from .actions import answerers  # actions imports this module
 
+    from .actions import asker_side
+
     note, kind = event.note, event.kind
-    if kind == EventKind.POSTED:
+    if note.for_parent:  # between the parents only; never a kid
+        if kind in (EventKind.POSTED, EventKind.WARNING_SENT):
+            found = set(answerers(note))
+        elif kind == EventKind.ANSWERED:
+            found = set(asker_side(note))
+        elif kind == EventKind.ECHU:
+            found = {note.made_by, *answerers(note)}
+        else:
+            found = set()
+    elif kind == EventKind.POSTED:
         found = _kid_account(note) | _parents() if note.made_by_parent else _parents()
     elif kind == EventKind.ANSWERED:
         found = _kid_account(note) if _actor_is_parent(event) else _parents()
@@ -88,15 +99,15 @@ def push_title(event, recipient):
     note = event.note
     if event.kind == EventKind.POSTED:
         if note.made_by_parent:
-            target = "toi" if recipient == note.kid.account else note.kid.name
+            target = "toi" if recipient == note.recipient.account else note.recipient.name
             return f"Nouvelle note de {_name(note.made_by)} pour {target}"
-        return f"Nouvelle note de {note.kid.name}"
+        return f"Nouvelle note de {note.recipient.name}"
     if event.kind == EventKind.ANSWERED:
         return f"{_name(event.actor)} a répondu : {Status(event.status).label}"
     if event.kind == EventKind.ECHU:
-        return f"Note échue : {note.kid.name}"
+        return f"Note échue : {note.recipient.name}"
     if event.kind == EventKind.WARNING_SENT:
-        return f"Échéance demain : note de {note.kid.name}"
+        return f"Échéance demain : note de {note.recipient.name}"
     return ""
 
 
